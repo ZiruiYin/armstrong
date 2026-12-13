@@ -91,7 +91,7 @@ export function Menu({ x, y, label, wide, onClose, children }: { x: number; y: n
   );
 }
 
-export function Modal({ title, onClose, children, size }: { title: string; onClose: () => void; children: ReactNode; size: 'small' | 'wide' }) {
+export function Modal({ title, onClose, children, size }: { title: string; onClose: () => void; children: ReactNode; size: 'small' | 'medium' | 'wide' }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;

@@ -7,7 +7,7 @@ mod procs;
 mod state;
 mod tabs;
 
-use claude::{addons, live, sessions, start::Start};
+use claude::{addons, live, sessions, skills_folder, start::Start};
 use serde::Serialize;
 use serde_json::Value;
 use state::{Place, Saved};
@@ -39,6 +39,8 @@ struct Opening {
     home: PathBuf,
     platform: &'static str,
     claude_found: bool,
+    /// Where Claude itself looks for global skills.
+    skills_home: PathBuf,
     running: live::Now,
     /// Set when this run is the automatic check: the folder it may play in.
     check: Option<PathBuf>,
@@ -52,6 +54,7 @@ fn opening(saved: State<Saved>, running: State<Running>, ready: State<ScreenRead
         home: dirs::home_dir().unwrap_or_default(),
         platform: platform::NAME,
         claude_found: platform::claude_found(),
+        skills_home: skills_folder::claudes_own(),
         running: running.0.lock().unwrap().clone(),
         check: env::var_os("ARMSTRONG_CHECK").and_then(|f| Some(Path::new(&f).parent()?.to_owned())),
     }
@@ -82,7 +85,7 @@ fn tab_open(
     if !Path::new(&cwd).is_dir() {
         return Err(format!("The folder {cwd} is not there any more."));
     }
-    let args = claude.map(|c| c.args(&saved.dir().join("sessions"))).transpose()?;
+    let args = claude.map(|c| c.args(saved.dir())).transpose()?;
     tabs.open(&app, tab_id, Path::new(&cwd), (size.cols, size.rows), args.as_deref(), screen)
 }
 
@@ -132,8 +135,18 @@ fn remove_session(id: String, saved: State<Saved>) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn list_addons(cwd: String, folders: Vec<String>) -> addons::Addons {
-    addons::list(Path::new(&cwd), &folders)
+fn list_addons(cwd: String, folders: Vec<String>, skills_folder: Option<String>) -> addons::Addons {
+    addons::list(Path::new(&cwd), &folders, skills_folder.as_deref().map(Path::new))
+}
+
+#[tauri::command(async)]
+fn look_in_skills_folder(path: String) -> Result<usize, String> {
+    skills_folder::look(Path::new(&path))
+}
+
+#[tauri::command(async)]
+fn skills_way_in(path: String, saved: State<Saved>) -> Result<Option<skills_folder::WayIn>, String> {
+    skills_folder::way_in(saved.dir(), Path::new(&path))
 }
 
 #[tauri::command(async)]
@@ -311,6 +324,8 @@ fn main() {
             rename_session,
             remove_session,
             list_addons,
+            look_in_skills_folder,
+            skills_way_in,
             read_plugin_folder,
             missing,
             pick_folder,

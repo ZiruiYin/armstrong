@@ -1,7 +1,7 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { useEffect, useState, type MouseEvent as Click } from 'react';
 import { AddonPanel } from './AddonPanel';
-import { Ask, Defaults } from './Dialogs';
+import { Ask, Defaults, Settings } from './Dialogs';
 import { recentProjects, type Project } from './model';
 import { SessionsPanel, type Drag } from './SessionsPanel';
 import {
@@ -40,6 +40,7 @@ export default function App() {
   const [picking, setPicking] = useState<{ x: number; y: number } | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -93,6 +94,7 @@ export default function App() {
           ))}
           <button className="icon-btn add" aria-label="Open project" title="Open project" aria-haspopup="menu" onClick={pick}><Icon name="plus" /></button>
         </nav>
+        <button className="icon-btn" aria-label="Settings" title="Settings" onClick={() => setSettings(true)}><Icon name="gear" /></button>
         <span className="version" title="Armstrong's version">v{s.version}</span>
       </header>
 
@@ -152,8 +154,9 @@ export default function App() {
           <button role="menuitem" onClick={() => { setPicking(null); void chooseFolder().then(setAdding); }}><Icon name="folderPlus" /> Choose Folder</button>
         </Menu>
       )}
-      {adding && <Defaults path={adding} pluginFolders={s.saved.pluginFolders} onClose={() => setAdding(null)} />}
-      {configured && <Defaults key={configured.id} path={configured.path} project={configured} pluginFolders={s.saved.pluginFolders} onClose={() => setConfiguring(null)} />}
+      {adding && <Defaults path={adding} pluginFolders={s.saved.pluginFolders} skillsFolder={s.saved.skillsFolder} onClose={() => setAdding(null)} />}
+      {configured && <Defaults key={configured.id} path={configured.path} project={configured} pluginFolders={s.saved.pluginFolders} skillsFolder={s.saved.skillsFolder} onClose={() => setConfiguring(null)} />}
+      {settings && <Settings s={s} onClose={() => setSettings(false)} />}
       {s.question && <Ask question={s.question} />}
       {s.notice && (
         <div className="notice" role="alert">

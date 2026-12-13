@@ -2,7 +2,7 @@ import { emit } from '@tauri-apps/api/event';
 import * as engine from './engine';
 import { newProject, nothing, recentProjects, type Tab } from './model';
 import * as store from './store';
-import { findScreen, type Screen } from './terminals';
+import { allScreens, findScreen, type Screen } from './terminals';
 
 /* The automatic check. It runs inside the real window, on Windows and on Mac, with a stand-in for
    Claude. `node test/app.mjs` starts it twice: the second time everything has to be back. */
@@ -28,6 +28,13 @@ const type = (line: string) => findScreen(tab()!.id)!.type(`${line}\r`);
 const status = () => store.statusOfTab(store.now(), tab()!);
 const title = () => store.titleOf(store.now(), tab()!.sessionId);
 const on = (q: string) => document.querySelector(q);
+const button = (word: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === word);
+const press = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click();
+/** Put text in a field as typing does. React does not hear a plain change of `value`. */
+function fill(field: HTMLInputElement, text: string): void {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
 
 /** Press, let the program ask for the mouse again, move, let go. The program must hear the move. */
 async function dragging(screen: Screen): Promise<void> {
@@ -82,11 +89,12 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   await until('the new name in the list', () => store.now().lists[project().id]?.[0]?.title === 'My name' && title() === 'My name');
   done('renames a session');
 
-  await until('the skill and the plugin', () => store.now().addons[project().id]?.skills.length === 1 && store.now().addons[project().id]?.plugins.length === 1);
+  await until('the skill and the plugins', () => store.now().addons[project().id]?.skills.length === 1 && store.now().addons[project().id]?.plugins.length === 2);
   const addons = store.now().addons[project().id]!;
-  if (addons.plugins[0]!.name !== 'release-kit') throw new Error('Built-in plugins should be hidden');
+  if (addons.plugins.map((p) => p.name).join() !== 'release-kit,this-project') throw new Error(`Wrong plugins: ${addons.plugins.map((p) => p.name).join()}`);
+  done('lists your plugins and those of this project, however its path was typed');
   store.tick(tab()!, 'skills', addons.skills[0]!, false);
-  await until('the Save Selection button', () => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Save Selection'));
+  await until('the Save Selection button', () => button('Save Selection'));
   void store.saveSelection(tab()!);
   await until('the same conversation, with the skill off', () => shows('STAND-IN ready: resumed') && shows('"write-tests":"off"') && shows('EARLIER hello'));
   if (Object.keys(store.now().ticks).length) throw new Error('Nothing should be left to save');
@@ -133,7 +141,7 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   done('follows /clear to the new session');
 
   type('/exit');
-  await until('the Start Claude button', () => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start Claude'));
+  await until('the Start Claude button', () => button('Start Claude'));
   type('echo still-$(1+1)-here'.replace('$(1+1)', project().path.includes('\\') || /^[A-Za-z]:/.test(project().path) ? '$(1+1)' : '$((1+1))'));
   await until('a normal prompt', () => shows('still-2-here'));
   if (!shows('project one')) throw new Error('The prompt should be in the project folder');
@@ -164,7 +172,7 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   store.setDefaults(one, starts);
   await store.closeProject(one);
   if (project().id === one) throw new Error('The project should be closed');
-  document.querySelector<HTMLElement>('[aria-label="Open project"]')!.click();
+  press('Open project');
   const items = () => [...document.querySelectorAll<HTMLElement>('.menu [role=menuitem]')];
   await until('the list of recent projects', () => items().length === 3);
   if (!items()[0]!.textContent!.trim().startsWith('project one') || items()[2]!.textContent!.trim() !== 'Choose Folder') throw new Error(`Wrong list: ${items().map((x) => x.textContent).join(' | ')}`);
@@ -183,17 +191,52 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   done('a new project opens on its most recent session');
 
   store.openSession(project().id, id);
+  await until('Claude in the tab', () => status() === 'finished');
+  const listed = () => store.now().addons[one]?.skills.map((a) => a.name).join();
+  type('learn new-one');
+  await until('a skill made just now', () => listed() === 'new-one,write-tests', 10_000);
+  done('shows a new skill within seconds');
+
+  press('Settings');
+  const path = () => on('#skills-folder') as HTMLInputElement;
+  const says = (word: string) => !!on('.setting')?.textContent?.includes(word);
+  await until('the folder Claude uses', () => says('2 skills found') && says("Claude's own folder") && /claude.skills$/.test(path().value));
+  fill(path(), `${folder}/not there`);
+  await until('a word about the missing folder', () => says('This folder is not there') && button('Save')?.disabled);
+  fill(path(), `"${folder}/my skills"`);
+  await until('the skill in the chosen folder', () => says('1 skill found') && !button('Save')?.disabled);
+  button('Save')!.click();
+  const question = () => [...allScreens()].find((s) => s.tabId.startsWith('trust'));
+  const asked = () => !!question()?.text().includes('TRUST this folder?');
+  await until("Claude's question about the folder", asked);
+  const refused = question();
+  refused!.type('no\r');
+  await until('an offer to ask again', () => button('Ask again'));
+  if (store.now().saved.skillsFolder) throw new Error('No means that the folder is not used');
+  button('Ask again')!.click();
+  await until('the question again', () => question() !== refused && asked());
+  question()!.type('yes\r');
+  await until('its skill in the panel', () => !on('dialog') && listed() === 'new-one,Tidy,write-tests' && button('Restart session'));
+  if (button('Undo')) throw new Error('There is nothing to undo');
+  button('Restart session')!.click();
+  await until('Claude with the chosen folder', () => shows('STAND-IN ready: resumed') && shows('GLOBAL tidy-up') && status() === 'finished');
+  if (shows('ASKS AGAIN')) throw new Error('One yes should be enough');
+  if (button('Restart session')) throw new Error('It has been restarted');
+  store.tick(tab()!, 'skills', store.now().addons[one]!.skills.find((a) => a.name === 'Tidy')!, false);
+  void store.saveSelection(tab()!);
+  await until('that skill switched off by its folder name', () => shows('"tidy-up":"off"') && shows('GLOBAL tidy-up'));
+  done('takes global skills from a folder you choose, once you have said that you trust it');
   await wait(600);
 }
 
 async function second(done: (what: string) => void): Promise<void> {
   if (project().name !== 'project one' || project().tabs.length !== 2) throw new Error('The tabs are not back');
   if (!store.now().saved.panels.right || project().folders[0]?.sessions.length !== 1) throw new Error('The panel or the folder is not back');
-  await until('the same conversation', () => shows('STAND-IN ready: resumed') && shows('EARLIER hello') && shows('"write-tests":"off"'));
+  await until('the same conversation', () => shows('STAND-IN ready: resumed') && shows('EARLIER hello') && shows('"write-tests":"off"') && shows('GLOBAL tidy-up'));
   if (title() !== 'My name') throw new Error(`The name is not back: ${title()}`);
   const others = Object.keys(store.now().runs).length;
   if (others !== 1) throw new Error(`${others} tabs started. Only the one on the screen should.`);
-  done('brings back projects, tabs, names, folders and the conversation');
+  done('brings back projects, tabs, names, folders, settings and the conversation');
 }
 
 export async function run(folder: string, isFirst: boolean): Promise<void> {

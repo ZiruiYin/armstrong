@@ -75,6 +75,15 @@ pub fn claude_found() -> bool {
         || in_login_shell("command -v claude", Path::new("/")).is_ok_and(|o| o.status.success())
 }
 
+/// Make `link` lead to `folder`.
+pub fn link_folder(folder: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(folder, link)
+}
+
+pub fn can_link(_folder: &Path) -> bool {
+    true
+}
+
 /// The menu bar. The usual one closes the window on Cmd+W, which here closes a session tab.
 #[cfg(target_os = "macos")]
 pub fn menu(app: &tauri::App) -> tauri::Result<()> {

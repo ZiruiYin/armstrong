@@ -22,6 +22,10 @@ fs.mkdirSync(path.join(dir, 'real folder'));
 fs.symlinkSync(path.join(dir, 'real folder'), path.join(dir, 'project one'), 'junction');
 fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: write-tests\ndescription: Writes tests.\n---\n');
 
+// Global skills in a folder of your own. This one has another name in its file than its folder has.
+fs.mkdirSync(path.join(dir, 'my skills', 'tidy-up'), { recursive: true });
+fs.writeFileSync(path.join(dir, 'my skills', 'tidy-up', 'SKILL.md'), '---\nname: Tidy\ndescription: Tidies up.\n---\n');
+
 // A folder where Claude was used before Armstrong.
 fs.mkdirSync(path.join(dir, 'project two'));
 const past = path.join(dir, 'claude', 'projects', fs.realpathSync.native(path.join(dir, 'project two')).replace(/[^a-zA-Z0-9]/g, '-'));
@@ -65,6 +69,7 @@ async function open() {
   clearTimeout(late);
   const result = fs.existsSync(report) ? JSON.parse(fs.readFileSync(report, 'utf8')) : { passed: [], failed: 'Armstrong closed without a report' };
   const left = [...fs.readdirSync(path.join(dir, 'claude', 'sessions')).map((f) => Number.parseInt(f, 10)).filter(alive), ...strays()];
+  if (!fs.existsSync(path.join(dir, 'my skills', 'tidy-up', 'SKILL.md'))) result.failed = 'The chosen skills folder lost a file';
   if (left.length && !result.failed) result.failed = `Still running after closing: ${left.join(', ')}`;
   else if (!result.failed) result.passed.push('closing leaves nothing running');
   return result;

@@ -10,6 +10,8 @@ export interface Opening {
   home: string;
   platform: 'windows' | 'mac';
   claudeFound: boolean;
+  /** Where Claude itself looks for global skills. */
+  skillsHome: string;
   running: Now;
   /** Set when this run is the automatic check: the folder it may play in. */
   check: string | null;
@@ -19,6 +21,7 @@ export interface Start {
   sessionId: string;
   copyOf?: string;
   name?: string;
+  skillsFolder?: string;
   addons: Selection;
 }
 
@@ -44,7 +47,11 @@ export const sessionExists = (id: string) => invoke<boolean>('session_exists', {
 export const renameSession = (id: string, title: string) => invoke<void>('rename_session', { id, title });
 export const removeSession = (id: string) => invoke<void>('remove_session', { id });
 
-export const listAddons = (cwd: string, folders: string[]) => invoke<Addons>('list_addons', { cwd, folders });
+export const listAddons = (cwd: string, folders: string[], skillsFolder?: string) => invoke<Addons>('list_addons', { cwd, folders, skillsFolder });
+/** How many skills are in a folder. Fails with the reason when it cannot be used. */
+export const lookInSkillsFolder = (path: string) => invoke<number>('look_in_skills_folder', { path });
+/** The folder through which Claude gets to your skills, and whether you told Claude that you trust it. */
+export const skillsWayIn = (path: string) => invoke<{ path: string; trusted: boolean } | null>('skills_way_in', { path });
 export const readPluginFolder = (path: string) => invoke<Addon>('read_plugin_folder', { path });
 
 export const missing = (paths: string[]) => invoke<string[]>('missing', { paths });

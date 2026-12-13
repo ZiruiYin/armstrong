@@ -1,6 +1,6 @@
 //! How a session is started: `claude` with the right words after it.
 
-use super::sessions;
+use super::{sessions, skills_folder};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -24,6 +24,8 @@ pub struct Start {
     copy_of: Option<String>,
     /// A name given before the first message.
     name: Option<String>,
+    /// Global skills that are not where Claude looks by itself.
+    skills_folder: Option<String>,
     #[serde(default)]
     addons: Selection,
 }
@@ -47,8 +49,8 @@ impl Selection {
 }
 
 impl Start {
-    /// The words after `claude`. The session's choices go into a file in `dir`, never into Claude's
-    /// own settings.
+    /// The words after `claude`. The session's choices go into a file in `dir`, Armstrong's own folder,
+    /// never into Claude's settings.
     pub fn args(&self, dir: &Path) -> Result<Vec<String>, String> {
         let id = self.session_id.as_str();
         if uuid::Uuid::try_parse(id).is_err() {
@@ -66,11 +68,17 @@ impl Start {
             args.extend(["--name".into(), name.clone()]);
         }
         if let Some(settings) = self.addons.settings() {
-            let file = dir.join(format!("{id}.json"));
-            fs::create_dir_all(dir)
+            let sessions = dir.join("sessions");
+            let file = sessions.join(format!("{id}.json"));
+            fs::create_dir_all(sessions)
                 .and_then(|()| fs::write(&file, settings.to_string()))
                 .map_err(|e| format!("Could not save the selection: {e}"))?;
             args.extend(["--settings".into(), file.to_string_lossy().into_owned()]);
+        }
+        if let Some(folder) = &self.skills_folder
+            && let Some(way_in) = skills_folder::way_in(dir, Path::new(folder))?
+        {
+            args.extend(["--add-dir".into(), way_in.path.to_string_lossy().into_owned()]);
         }
         for (folder, _) in self.addons.folders.iter().filter(|(_, on)| **on) {
             args.extend(["--plugin-dir".into(), folder.clone()]);

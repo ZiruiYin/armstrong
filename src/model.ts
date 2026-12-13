@@ -11,7 +11,7 @@ export interface Addon {
   about: string;
   on: boolean;
 }
-export type Addons = Record<AddonKind, Addon[]> & { trouble: string | null };
+export type Addons = Record<AddonKind, Addon[]> & { trouble: string | null; skillsTrouble: string | null };
 
 /** A conversation on disk. */
 export interface Session {
@@ -80,6 +80,8 @@ export interface Saved {
   fontSize: number;
   activeProject: string | null;
   pluginFolders: string[];
+  /** Your global skills, when they are not in Claude's own folder. */
+  skillsFolder?: string;
   projects: Project[];
   sessions: Record<string, Known>;
 }

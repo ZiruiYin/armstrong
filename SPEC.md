@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.2.0, 2026-12-13. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.2.1, 2026-12-13. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -104,8 +104,8 @@ that were running, such as a dev server.
 - Closing a project's tab keeps its sessions and folders. Adding the same folder again brings them back.
 
 ### Skills and plugins (left panel)
-- **Skills:** your own, from `~/.claude/skills` and the project's `.claude/skills` and
-  `.claude/commands`. **Plugins:** the ones you installed. Built-in ones, and the document skills
+- **Skills:** your own, from `~/.claude/skills`, the folder chosen in Settings, and the project's
+  `.claude/skills` and `.claude/commands`. **Plugins:** the ones you installed. Built-in ones, and the document skills
   Claude syncs from claude.ai, are hidden.
 - A skill that comes inside a plugin is switched with its plugin. Claude has no separate switch.
 - **Add plugin folder** adds a plugin that is not installed, such as Doppelganger. Armstrong remembers the
@@ -117,7 +117,24 @@ that were running, such as a dev server.
   the new selection. If Claude is working, the button says it will restart when the reply is finished.
   If you have unsent text, Armstrong asks first.
 - It changes only this session. Your Claude settings files are never edited.
+- The list looks for new skills and plugins every 4 seconds. Claude is only asked for its plugins, which
+  takes about a second, when one of its plugin or settings files has changed.
 - The gear on a project sets the starting ticks for **new** sessions in that project.
+
+### Settings (gear at the top right)
+- **Global skills folder.** Without a choice it is Claude's own, `~/.claude/skills`. Another folder comes
+  on top of that one, because Claude always uses its own. Plugins need no setting: Claude manages them.
+- Claude has no setting for this folder. It does load `.claude/skills` from any folder it is given with
+  `--add-dir`. So Armstrong keeps a small folder for each one you choose, where that name is a link to
+  yours: `%APPDATA%\Armstrong\skills\<short name>\global`. Nothing is copied.
+- Claude asks whether you trust a folder it is given. In a normal session that answer holds for that
+  session only, so every tab would ask. Given to a Claude started inside the folder, it lasts. That is the
+  terminal in the dialog after **Save**. Armstrong only reads the answer; it never gives it. Without a yes,
+  the folder is not used. Each folder is asked about by itself.
+- Sessions that are running keep the folder they started with. The left panel then offers
+  **Restart session**, which waits and asks in the same way as Save Selection.
+- When two skills have the same name, Claude's own folder wins. The other is `/global:name`, and one tick
+  switches both.
 
 ### Sessions (right panel)
 - Drag a session into the main area, or click it, to open its tab or switch to it.
@@ -132,7 +149,9 @@ that were running, such as a dev server.
 |---|---|---|
 | Start a new session | `claude --session-id <id> --settings <file>` | Yes |
 | Bring one back | `claude --resume <id> --settings <file>` | Yes |
-| Skills on or off | `skillOverrides` in that settings file | Yes |
+| Skills on or off | `skillOverrides` in that settings file, by the name of the skill's folder | Yes |
+| Skills from a folder of your choice | `claude --add-dir <folder with a link>` | Yes. The link is our own idea, and it worked in my test |
+| Whether you trust that folder | `hasTrustDialogAccepted` in `~/.claude.json`, only read | **No** |
 | Plugins on or off | `enabledPlugins` in that settings file | The setting is. Using it for one session is not spelled out, but it worked in my test |
 | Working, waiting or finished | Watch `~/.claude/sessions/`. Fall back to `claude agents --json` | Only the fallback |
 | List and titles | Read the start and end of each conversation file | **No** |
@@ -164,6 +183,7 @@ The previous copy is kept, and used if the file is damaged.
     "panels": { "left": true, "right": false },
     "fontSize": 13,
     "pluginFolders": ["C:\\path\\to\\doppelganger"],
+    "skillsFolder": "C:\\path\\to\\skills", // only when it is not Claude's own
     "activeProject": "p1",
     "projects": [{
       "id": "p1", "name": "zirui", "path": "C:\\Users\\zirui", "open": true,
@@ -185,6 +205,7 @@ copied here. They stay where Claude keeps them.
 |---|---|
 | `claude` is not found | A normal PowerShell tab, with a message above it |
 | A project folder was moved or deleted | Its tab stays, with **Find folder** and **Remove project** |
+| The global skills folder is gone | The skills list says so. Sessions start without it |
 | A saved conversation is gone | The tab says so and offers a new session |
 | PowerShell ends (you typed `exit`) | The tab closes, as in Windows Terminal |
 | Save Selection fails to restart | The old selection comes back, and a message says why |
@@ -200,7 +221,9 @@ folders on this computer.
 **By hand, with real Claude Code 2.1.345 on Windows:** a new line and Chinese letters, a real reply,
 a skill switched off in the middle of a conversation, copying by dragging, pasting, resizing, stopping a
 reply, refusing a session that is open elsewhere, removing to the Recycle Bin, and killing the program
-and opening it again.
+and opening it again. For the skills folder: no, then yes to the question about trust, a session that
+starts without asking again, a skill that runs and reads its own file, one added while Claude runs, one
+switched off, and back to Claude's own folder.
 
 **Not tried yet:** a real picture paste (only that the right key is sent), a Chinese input method, the
 system's folder picker, bringing the window forward, and real Claude on a Mac.

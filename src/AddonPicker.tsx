@@ -46,6 +46,7 @@ export function AddonPicker({ all, isOn, isChanged, onToggle, onAddFolder, onDro
             ))}
             {rows.length > 0 && found.length === 0 && <li className="addon-none">No {title.toLowerCase()} match.</li>}
             {rows.length === 0 && <li className="addon-none">{name === 'plugins' && all.trouble ? all.trouble : `You have no ${title.toLowerCase()} of your own yet.`}</li>}
+            {name === 'skills' && all.skillsTrouble && <li className="addon-none">{all.skillsTrouble}</li>}
             {hidden > 0 && <li className="addon-none">{hidden} used less often. Search to find them.</li>}
             {name === 'plugins' && <li><button className="addon-add" onClick={onAddFolder}><Icon name="folderPlus" size={14} /> Add plugin folder</button></li>}
           </ul>

@@ -4,6 +4,7 @@
 pub mod addons;
 pub mod live;
 pub mod sessions;
+pub mod skills_folder;
 pub mod start;
 
 use std::env;

@@ -1,6 +1,6 @@
 // Stands in for Claude in tests: same files, same exits, no account and no network.
 // Typing: "work 3" is busy for 3 seconds, "ask" waits for an answer, "/clear" begins a new session,
-// "/exit" leaves, and anything else is answered.
+// "/exit" leaves, "learn name" adds a global skill, and anything else is answered.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -10,7 +10,15 @@ const after = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : un
 const root = process.env.CLAUDE_CONFIG_DIR;
 
 if (args[0] === 'plugin') {
-  console.log(JSON.stringify([{ id: 'release-kit@market', scope: 'user', enabled: true }, { id: 'own@builtin', scope: 'user', enabled: true }]));
+  // The project's path as someone typed it: with other capitals, or the real name of a linked folder.
+  const here = fs.realpathSync.native(process.cwd());
+  const only = (id, projectPath) => ({ id, scope: 'project', enabled: false, projectPath });
+  console.log(JSON.stringify([
+    { id: 'release-kit@market', scope: 'user', enabled: true },
+    { id: 'own@builtin', scope: 'user', enabled: true },
+    only('this-project@market', process.platform === 'win32' ? here.toUpperCase() : here),
+    only('other-project@market', path.join(here, 'elsewhere')),
+  ]));
   process.exit();
 }
 
@@ -34,9 +42,24 @@ if (resumed && !fs.existsSync(path.join(folder, `${resumed}.jsonl`))) {
 }
 if (resumed && args.includes('--fork-session')) fs.copyFileSync(path.join(folder, `${resumed}.jsonl`), file());
 
+// Claude asks about a folder it is given, until you said yes to a Claude inside it.
+const notes = path.join(root, '.claude.json');
+const trusted = (dir) => fs.existsSync(notes) && !!JSON.parse(fs.readFileSync(notes, 'utf8')).projects[dir.replaceAll('\\', '/')]?.hasTrustDialogAccepted;
+const added = after('--add-dir');
+const asks = added ? !trusted(added) : path.basename(process.cwd()) === 'global' && !trusted(process.cwd());
+if (asks) {
+  console.log(added ? `ASKS AGAIN about ${added}` : 'Do you TRUST this folder?');
+  const answer = readline.createInterface({ input: process.stdin });
+  const said = await new Promise((r) => answer.once('line', r));
+  answer.close();
+  if (!said.includes('yes')) process.exit();
+  if (!added) fs.writeFileSync(notes, JSON.stringify({ projects: { [process.cwd().replaceAll('\\', '/')]: { hasTrustDialogAccepted: true } } }));
+}
+
 console.log(`STAND-IN ready: ${resumed ? 'resumed' : 'new'} ${id}`);
 const settings = after('--settings');
 if (settings) console.log(`SETTINGS ${fs.readFileSync(settings, 'utf8')}`);
+if (added) console.log(`GLOBAL ${fs.readdirSync(path.join(added, '.claude', 'skills')).sort().join(' ')}`);
 if (resumed) for (const l of fs.readFileSync(file(), 'utf8').split('\n').filter(Boolean).map(JSON.parse)) if (l.type === 'user') console.log(`EARLIER ${l.message.content}`);
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: '> ' });
@@ -57,6 +80,12 @@ rl.on('line', async (line) => {
       report('busy');
       await new Promise((r) => setTimeout(r, seconds * 1000));
       report('idle');
+    }
+    const learned = /^learn ([\w-]+)/.exec(text)?.[1];
+    if (learned) {
+      const dir = path.join(root, 'skills', learned);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${learned}\n---\n`);
     }
     const letters = /^count (\w+)/.exec(text)?.[1];
     if (letters) console.log(`COUNTED ${letters.length} ${/^(abcdefghij)+$/.test(letters) ? 'in order' : 'OUT OF ORDER'}`);

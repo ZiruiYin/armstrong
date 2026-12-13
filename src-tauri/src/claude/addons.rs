@@ -1,17 +1,21 @@
 //! Your own skills and plugins. The ones that come with Claude are left out.
 
+use super::skills_folder::{same, skills_in};
 use super::{config_dir, counts_file, home};
 use crate::platform;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Addon {
-    /// What Claude calls it: a skill's name, a plugin's id, or a plugin's folder.
+    /// What switches it in Claude's settings: the name of a skill's folder, a plugin's id, or a
+    /// plugin's folder.
     pub key: String,
     pub name: String,
     pub about: String,
@@ -29,19 +33,21 @@ pub struct Addons {
     folders: Vec<Addon>,
     /// Why the plugins could not be read, if so.
     trouble: Option<String>,
+    /// Why the chosen global skills are not here, if so.
+    skills_trouble: Option<String>,
 }
 
 fn json(path: &Path) -> Value {
     fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-pub fn list(cwd: &Path, plugin_folders: &[String]) -> Addons {
+pub fn list(cwd: &Path, plugin_folders: &[String], skills_folder: Option<&Path>) -> Addons {
     let counts = json(&counts_file());
     let uses = |kind: &str, key: &str| counts[kind][key]["usageCount"].as_u64().unwrap_or(0);
 
-    let mut skills = skills(cwd);
+    let mut skills = skills(cwd, skills_folder);
     for s in &mut skills {
-        s.uses = uses("skillUsage", &s.key);
+        s.uses = uses("skillUsage", &s.key).max(uses("skillUsage", &s.name));
     }
     let (mut plugins, trouble) = match installed(cwd) {
         Ok(p) => (p, None),
@@ -70,16 +76,22 @@ pub fn list(cwd: &Path, plugin_folders: &[String]) -> Addons {
     };
     skills.sort_by(by_use);
     plugins.sort_by(by_use);
-    Addons { skills, plugins, folders, trouble }
+    let skills_trouble = skills_folder
+        .filter(|f| !f.is_dir())
+        .map(|f| format!("The global skills folder is not there: {}", f.display()));
+    Addons { skills, plugins, folders, trouble, skills_trouble }
 }
 
-/// Skills and commands of yours and of the project.
-fn skills(cwd: &Path) -> Vec<Addon> {
+/// Skills and commands of yours and of the project. When two have the same key, the first one found
+/// is the one Claude uses.
+fn skills(cwd: &Path, skills_folder: Option<&Path>) -> Vec<Addon> {
     let mut found = BTreeMap::new();
-    let mut add = |name: String, file: &Path| {
+    let mut add = |key: String, file: &Path| {
         let (own_name, about) = describe(&fs::read_to_string(file).unwrap_or_default());
-        let name = own_name.unwrap_or(name);
-        found.entry(name.clone()).or_insert(Addon { key: name.clone(), name, about, uses: 0, on: true });
+        // Claude shows the name in a skill's file, and goes by the name of its folder. A command has
+        // only the name of its file.
+        let name = own_name.filter(|_| file.ends_with("SKILL.md")).unwrap_or_else(|| key.clone());
+        found.entry(key.clone()).or_insert(Addon { key, name, about, uses: 0, on: true });
     };
     let mut roots = vec![config_dir()];
     // Claude also looks in the folders above, up to the repository's root.
@@ -93,14 +105,13 @@ fn skills(cwd: &Path) -> Vec<Addon> {
         }
     }
     for root in roots {
-        for entry in fs::read_dir(root.join("skills")).into_iter().flatten().flatten() {
-            let dir = entry.path();
-            // A plugin can also live in the skills folder. Claude lists that with the plugins.
-            if dir.join("SKILL.md").is_file() && !dir.join(".claude-plugin").is_dir() {
-                add(entry.file_name().to_string_lossy().into(), &dir.join("SKILL.md"));
-            }
+        for (key, file) in skills_in(&root.join("skills")) {
+            add(key, &file);
         }
         commands(&root.join("commands"), "", &mut add);
+    }
+    for (key, file) in skills_folder.map(skills_in).unwrap_or_default() {
+        add(key, &file);
     }
     let mut found: Vec<Addon> = found.into_values().collect();
     for settings in [
@@ -161,8 +172,38 @@ fn describe(text: &str) -> (Option<String>, String) {
     (take("name"), take("description").unwrap_or_default())
 }
 
-/// Installed plugins, as Claude itself lists them.
+/// What Claude said about its plugins, and what these files said at the time.
+struct Answer {
+    files: Vec<Option<Vec<u8>>>,
+    at: Instant,
+    plugins: Result<Vec<Addon>, String>,
+}
+
+/// Installed plugins. Asking Claude takes about a second, so it is only asked again when one of its
+/// files has changed, or after a while.
 fn installed(cwd: &Path) -> Result<Vec<Addon>, String> {
+    static ANSWERS: Mutex<BTreeMap<PathBuf, Answer>> = Mutex::new(BTreeMap::new());
+    let files = [
+        config_dir().join("plugins").join("installed_plugins.json"),
+        config_dir().join("settings.json"),
+        cwd.join(".claude").join("settings.json"),
+        cwd.join(".claude").join("settings.local.json"),
+    ]
+    .map(|f| fs::read(f).ok())
+    .to_vec();
+    let mut answers = ANSWERS.lock().unwrap();
+    if let Some(a) = answers.get(cwd) {
+        let good_for = Duration::from_secs(if a.plugins.is_ok() { 600 } else { 30 });
+        if a.files == files && a.at.elapsed() < good_for {
+            return a.plugins.clone();
+        }
+    }
+    let plugins = ask_claude(cwd);
+    answers.insert(cwd.into(), Answer { files, at: Instant::now(), plugins: plugins.clone() });
+    plugins
+}
+
+fn ask_claude(cwd: &Path) -> Result<Vec<Addon>, String> {
     let out = platform::run_claude(&["plugin", "list", "--json"], cwd)
         .map_err(|e| format!("Claude could not be asked for its plugins: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout);
@@ -179,8 +220,10 @@ fn yours(all: &[Value], cwd: &Path) -> Vec<Addon> {
         .filter_map(|p| {
             let id = p["id"].as_str()?;
             // One plugin can be installed for you and again for a project.
+            // Claude keeps the project's path as it was typed, so `onedrive` can be `OneDrive` here.
             let elsewhere = p["scope"] != "user"
-                && p["projectPath"].as_str().is_some_and(|d| !cwd.starts_with(Path::new(d)));
+                && p["enabled"] != true
+                && p["projectPath"].as_str().is_some_and(|d| !cwd.ancestors().any(|up| up == Path::new(d) || same(up, Path::new(d))));
             if id.ends_with("@builtin") || elsewhere || !seen.insert(id.to_string()) {
                 return None;
             }
@@ -237,9 +280,60 @@ mod tests {
             json!({ "id": "a@m", "scope": "user", "enabled": true }),
             json!({ "id": "a@m", "scope": "project", "enabled": false, "projectPath": "/here" }),
             json!({ "id": "b@builtin", "scope": "user", "enabled": true }),
-            json!({ "id": "c@m", "scope": "project", "enabled": true, "projectPath": "/there" }),
+            json!({ "id": "c@m", "scope": "project", "enabled": false, "projectPath": "/there" }),
+            json!({ "id": "d@m", "scope": "project", "enabled": false, "projectPath": "/here" }),
         ];
         let found = yours(&all, Path::new("/here/inside"));
-        assert_eq!(found.iter().map(|a| (a.name.as_str(), a.on)).collect::<Vec<_>>(), [("a", true)]);
+        assert_eq!(found.iter().map(|a| (a.name.as_str(), a.on)).collect::<Vec<_>>(), [("a", true), ("d", false)]);
+    }
+
+    /// A folder for one test, gone afterwards.
+    struct Place(PathBuf);
+    impl Place {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("Armstrong-Test-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        fn skill(&self, at: &str, text: &str) {
+            let dir = self.0.join(at);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("SKILL.md"), text).unwrap();
+        }
+    }
+    impl Drop for Place {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_project_is_the_same_however_it_is_spelled() {
+        let place = Place::new();
+        let typed = if cfg!(windows) {
+            PathBuf::from(place.0.to_string_lossy().to_uppercase())
+        } else {
+            let link = place.0.join("link");
+            crate::platform::link_folder(&place.0, &link).unwrap();
+            link
+        };
+        let all = [json!({ "id": "a@m", "scope": "project", "enabled": false, "projectPath": typed })];
+        assert_eq!(yours(&all, &place.0).len(), 1);
+        assert_eq!(yours(&all, &std::env::temp_dir()).len(), 0);
+    }
+
+    #[test]
+    fn a_skill_goes_by_its_folder() {
+        let place = Place::new();
+        place.skill("project/.claude/skills/tidy-up", "---\nname: Tidy\ndescription: in the project\n---\n");
+        place.skill("mine/tidy-up", "---\ndescription: a second one\n---\n");
+        place.skill("mine/write-up", "---\nname: Writer\n---\n");
+        fs::create_dir_all(place.0.join("project/.claude/commands/git")).unwrap();
+        fs::write(place.0.join("project/.claude/commands/git/push.md"), "---\nname: other\n---\n").unwrap();
+        let found = skills(&place.0.join("project"), Some(&place.0.join("mine")));
+        let find = |key: &str| found.iter().find(|a| a.key == key).map(|a| (a.name.as_str(), a.about.as_str()));
+        assert_eq!(find("tidy-up"), Some(("Tidy", "in the project")));
+        assert_eq!(find("write-up"), Some(("Writer", "")));
+        assert_eq!(find("git:push"), Some(("git:push", "")));
     }
 }

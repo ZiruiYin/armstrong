@@ -4,7 +4,8 @@ use std::env;
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::process::{Command, Output, Stdio};
 use std::sync::LazyLock;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -91,7 +92,7 @@ fn claude_line(args: &[String]) -> String {
 }
 
 /// Run Claude without a window and return what it printed.
-pub fn run_claude(args: &[&str], cwd: &Path) -> std::io::Result<Output> {
+pub fn run_claude(args: &[&str], cwd: &Path) -> io::Result<Output> {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     Command::new("powershell.exe")
         .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
@@ -110,6 +111,17 @@ pub fn claude_found() -> bool {
             env::split_paths(path)
                 .any(|dir| ["claude.exe", "claude.cmd"].iter().any(|f| dir.join(f).is_file()))
         })
+}
+
+/// Make `link` lead to `folder`. A junction, because that needs no special rights.
+pub fn link_folder(folder: &Path, link: &Path) -> io::Result<()> {
+    junction::create(folder, link)
+}
+
+/// A junction cannot lead to the network, also not through a drive letter.
+pub fn can_link(folder: &Path) -> bool {
+    let real = std::fs::canonicalize(folder).unwrap_or_default();
+    !matches!(real.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::VerbatimUNC(..) | Prefix::UNC(..)))
 }
 
 /// Windows has no menu bar to set up.

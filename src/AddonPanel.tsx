@@ -1,6 +1,6 @@
 import { AddonPicker } from './AddonPicker';
 import { isOn, type Project, type Tab } from './model';
-import { addPluginFolder, dropPluginFolder, liveIn, restartTab, saveSelection, showPanel, statusOfTab, tick, undoTicks, type State } from './store';
+import { addPluginFolder, dropPluginFolder, hasOldSkills, liveIn, restartTab, saveSelection, showPanel, statusOfTab, tick, undoTicks, type State } from './store';
 import { Icon } from './ui';
 
 /** Left: the plugins and skills of the open session. */
@@ -17,6 +17,7 @@ export function AddonPanel({ s, project, tab }: { s: State; project: Project; ta
   const queued = !!tab && s.queued.includes(tab.id);
   const live = !!tab && !!liveIn(s, tab.id);
   const busy = !!tab && ['working', 'waiting'].includes(statusOfTab(s, tab));
+  const oldSkills = !!tab && hasOldSkills(s, tab.id);
   const leftClaude = !!tab && !live && s.prompts.includes(tab.id) && s.runs[tab.id]?.state === 'open' && s.claudeFound;
 
   return (
@@ -37,11 +38,12 @@ export function AddonPanel({ s, project, tab }: { s: State; project: Project; ta
       ) : (
         <p className="folder-empty">Open a session to choose its plugins and skills.</p>
       )}
-      {tab && ticks && (
+      {tab && (ticks || oldSkills) && (
         <footer className="panel-foot">
+          {oldSkills && <p>The global skills folder has changed.</p>}
           <p>{queued ? 'Restarts by itself when Claude has finished.' : busy ? 'Claude is working. This waits for the reply to finish, then restarts the session.' : live ? 'Restarts this session. The conversation stays.' : 'Used the next time Claude starts here.'}</p>
-          {!queued && <button className="btn primary" onClick={() => void saveSelection(tab)}>Save Selection</button>}
-          <button className="btn" onClick={() => undoTicks(tab.id)}>Undo</button>
+          {!queued && <button className="btn primary" onClick={() => void saveSelection(tab)}>{ticks ? 'Save Selection' : 'Restart session'}</button>}
+          {ticks && <button className="btn" onClick={() => undoTicks(tab.id)}>Undo</button>}
         </footer>
       )}
       {tab && !ticks && leftClaude && <StartClaude tabId={tab.id} />}

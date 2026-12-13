@@ -12,7 +12,9 @@ import { allScreens, dropScreen, findScreen, screenFor } from './terminals';
 
 /** How a tab's shell is doing. A tab that is not in the list has not been started this time. */
 export type Run =
-  | { state: 'starting' | 'open' }
+  | { state: 'starting' }
+  /** With the global skills folder it was started with. */
+  | { state: 'open'; skillsFolder?: string }
   /** Not started, and why. */
   | { state: 'elsewhere' | 'gone' }
   | { state: 'failed'; why: string };
@@ -31,6 +33,7 @@ export interface State {
   home: string;
   version: string;
   claudeFound: boolean;
+  skillsHome: string;
   running: Live[];
   /** Tabs whose shell shows its prompt: Claude was left, or never started. */
   prompts: string[];
@@ -163,12 +166,13 @@ export async function startTab(tabId: string, how: 'claude' | 'copy' = 'claude')
       setRun(tabId, { state: 'gone' });
       return;
     }
-    const start: engine.Start = { sessionId: tab.sessionId, addons: known?.addons ?? nothing() };
+    const { skillsFolder } = now().saved;
+    const start: engine.Start = { sessionId: tab.sessionId, skillsFolder, addons: known?.addons ?? nothing() };
     if (tab.copyOf) start.copyOf = tab.copyOf;
     if (known?.renamedAt) start.name = known.title;
     await screenFor(tabId, now().saved.fontSize).start(project.path, now().claudeFound ? start : null);
     if (!homeOf(tabId)) return void engine.tabClose(tabId); // Closed while it was starting.
-    setRun(tabId, { state: 'open' });
+    setRun(tabId, { state: 'open', skillsFolder });
   } catch (e) {
     setRun(tabId, { state: 'failed', why: String(e) });
   }
@@ -393,6 +397,18 @@ export function tick(tab: Tab, kind: AddonKind, addon: Addon, on: boolean): void
 export const undoTicks = (tabId: string): void =>
   set({ ticks: without(now().ticks, tabId), queued: now().queued.filter((q) => q !== tabId) });
 
+/** Claude runs here with another global skills folder than the one chosen now. */
+export function hasOldSkills(s: State, tabId: string): boolean {
+  const run = s.runs[tabId];
+  return run?.state === 'open' && run.skillsFolder !== s.saved.skillsFolder && !!liveIn(s, tabId);
+}
+
+/** Leave out the path to go back to Claude's own folder. */
+export async function setSkillsFolder(skillsFolder?: string): Promise<void> {
+  change((s) => ({ ...s, skillsFolder }));
+  await refreshAddons(true);
+}
+
 /** Save Selection. A session in the middle of a reply is left alone until it has finished. */
 export async function saveSelection(tab: Tab): Promise<void> {
   const st = statusOfTab(now(), tab);
@@ -406,22 +422,22 @@ export async function saveSelection(tab: Tab): Promise<void> {
 async function applySelection(tabId: string): Promise<void> {
   const tab = homeOf(tabId)?.tab;
   const ticks = now().ticks[tabId];
-  if (!tab || !ticks) return undoTicks(tabId);
+  if (!tab || (!ticks && !hasOldSkills(now(), tabId))) return undoTicks(tabId);
   const runs = !!liveIn(now(), tabId);
   if (runs && (findScreen(tabId)?.unsent ?? 0) > 0) {
     const yes = await ask({
       title: 'You have unsent text', yes: 'Restart anyway', no: 'Not yet',
-      text: `Restarting “${titleOf(now(), tab.sessionId)}” with the new selection clears what you typed and did not send.`,
+      text: `Restarting “${titleOf(now(), tab.sessionId)}” clears what you typed and did not send.`,
     });
     if (!yes) return set({ queued: now().queued.filter((q) => q !== tabId) });
   }
   const before = now().saved.sessions[tab.sessionId]?.addons;
-  changeKnown(tab.sessionId, { addons: combine(before, ticks) });
+  if (ticks) changeKnown(tab.sessionId, { addons: combine(before, ticks) });
   undoTicks(tabId);
   if (!runs) return;
   await restartTab(tabId);
   const run = now().runs[tabId];
-  if (run?.state === 'failed') {
+  if (ticks && run?.state === 'failed') {
     changeKnown(tab.sessionId, { addons: before });
     notice(`The new selection could not be used, so the old one is back. ${run.why}`);
     await restartTab(tabId);
@@ -484,12 +500,15 @@ export async function refreshList(project = activeProject(now())): Promise<Sessi
   return list;
 }
 
-const addonsAt: Record<string, number> = {};
+/** The look at the skills and plugins that is going on. Only the newest one counts. */
+let looking: { at: string } | null = null;
 export async function refreshAddons(must = false): Promise<void> {
   const project = activeProject(now());
-  if (!project || (!must && Date.now() - (addonsAt[project.id] ?? 0) < 30_000)) return;
-  addonsAt[project.id] = Date.now();
-  const addons = await engine.listAddons(project.path, now().saved.pluginFolders).catch(() => null);
+  if (!project || (!must && looking?.at === project.id)) return;
+  const look = (looking = { at: project.id });
+  const addons = await engine.listAddons(project.path, now().saved.pluginFolders, now().saved.skillsFolder).catch(() => null);
+  if (looking !== look) return;
+  looking = null;
   if (addons && !same(addons, now().addons[project.id])) set({ addons: { ...now().addons, [project.id]: addons } });
 }
 
@@ -549,7 +568,7 @@ export async function open(): Promise<engine.Opening> {
   const [start, version] = await Promise.all([engine.opening(), getVersion()]);
   state = {
     saved: start.screen ?? firstTime(start.home),
-    home: start.home, version, claudeFound: start.claudeFound, running: start.running.live, prompts: start.running.prompts,
+    home: start.home, version, claudeFound: start.claudeFound, skillsHome: start.skillsHome, running: start.running.live, prompts: start.running.prompts,
     runs: {}, lists: {}, addons: {}, ticks: {}, queued: [], missing: [], notice: null, question: null,
   };
   await refreshMissing();
@@ -561,7 +580,7 @@ export async function open(): Promise<engine.Opening> {
   if (!start.screen) await showProject(now().saved.activeProject!);
   listeners.forEach((fn) => fn());
   void refresh();
-  setInterval(() => document.visibilityState === 'visible' && void refreshList(), 4000);
+  setInterval(() => document.visibilityState === 'visible' && void Promise.all([refreshList(), refreshAddons()]), 4000);
   window.addEventListener('focus', () => void refresh());
   return start;
 }

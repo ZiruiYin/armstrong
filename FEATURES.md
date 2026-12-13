@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.2.0.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
+**Version 0.2.1.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
 there with real Claude yet.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -18,6 +18,7 @@ Claude), **built, not tried**.
 | Comes back with the same projects, tabs and layout, also after a crash | works | checked |
 | Warns before closing if Claude is working | works | checked |
 | Version number at the top right | works | checked |
+| Gear at the top right, next to the version: Settings | works | built, not tried |
 | Text size: Ctrl (Cmd on Mac) with +, - or 0 | works | built, not tried |
 
 ## Projects (top bar)
@@ -51,6 +52,10 @@ Claude), **built, not tried**.
 | Tick boxes for this session only | works | checked |
 | Save Selection restarts the session and keeps the conversation; Undo | works | checked |
 | It waits while Claude works, and asks first if you have unsent text | works | checked |
+| Lists your skills and plugins, and those of the project, however its path was typed | works | built, not tried |
+| A new skill or plugin shows up within a few seconds | works | built, not tried |
+| Settings: a global skills folder of your choice. Claude asks once if you trust it | works | built, not tried |
+| Choose Folder in Settings opens the system's folder picker | built, not tried | built, not tried |
 | A plugin from a folder gets a tick box | works | built, not tried |
 | Add plugin folder opens the system's folder picker | built, not tried | built, not tried |
 | Above 20: search, and the most used first | works | built, not tried |
@@ -69,9 +74,15 @@ Claude), **built, not tried**.
 - After closing, a half-finished reply, unsent text and other running commands do not come back.
 - Claude deletes conversations after 30 days. An older tab offers a new session instead.
 - The sessions list reads files that a Claude update could change.
+- A global skills folder chosen in Settings works in Armstrong only, not in a Claude started elsewhere.
+  It comes on top of Claude's own folder, which Claude always uses. It cannot be on the network (Windows).
 
 ## Changes
 
+- **0.2.1** (2026-12-13): a gear at the top right, where you choose the folder for your global skills.
+  Fixed: a plugin of one project was missing from the list when the project's path had been typed with
+  other capitals. Fixed: new skills and plugins only showed after switching windows. Fixed: unticking a
+  skill did nothing when the name in its file is not the name of its folder.
 - **0.2.0** (2026-12-13): the + for projects opens a list of your 10 most recent projects, with Choose
   Folder under it. Opening a project brings up its most recent session instead of a new one.
 - **0.1.0** (2026-12-13): first version.
