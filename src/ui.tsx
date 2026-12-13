@@ -58,6 +58,39 @@ export function InlineEdit({ value, label, onDone }: { value: string; label: str
   );
 }
 
+/** A list of things to do, at a point on the screen. Its buttons have role="menuitem". */
+export function Menu({ x, y, label, wide, onClose, children }: { x: number; y: number; label: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const items = () => [...(ref.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
+    items()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+      if (e.key !== 'Escape' && !step) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (step) {
+        const all = items();
+        all[(all.indexOf(document.activeElement as HTMLElement) + step + all.length) % all.length]?.focus();
+      } else {
+        close.current();
+        before?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  return (
+    <>
+      <div className="menu-back" onMouseDown={onClose} />
+      <div ref={ref} className={wide ? 'menu wide' : 'menu'} role="menu" aria-label={label} style={{ left: x, top: y, maxHeight: `calc(100vh - ${y + 8}px)` }}>{children}</div>
+    </>
+  );
+}
+
 export function Modal({ title, onClose, children, size }: { title: string; onClose: () => void; children: ReactNode; size: 'small' | 'wide' }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {

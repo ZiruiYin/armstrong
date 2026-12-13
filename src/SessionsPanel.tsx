@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type PointerEvent as Press } from 'react';
+import { useRef, useState, type PointerEvent as Press } from 'react';
 import { ago, type Project } from './model';
 import {
   activeTab, addFolder, changeFolder, deleteFolder, moveToFolder, openSession, removeSession, rename, showPanel, statusOfSession, titleOf, type State,
 } from './store';
-import { Dot, Icon, InlineEdit } from './ui';
+import { Dot, Icon, InlineEdit, Menu } from './ui';
 
 export interface Drag { id: string; title: string; x: number; y: number; over: string | null }
 
@@ -20,13 +20,6 @@ export function SessionsPanel({ s, project, drag, onDrag }: { s: State; project:
 
   const sessions = s.lists[project.id];
   const count = sessions?.length ?? 0;
-
-  useEffect(() => {
-    if (!menu) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(null);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [menu]);
 
   if (!s.saved.panels.right) {
     return (
@@ -169,21 +162,18 @@ export function SessionsPanel({ s, project, drag, onDrag }: { s: State; project:
       </div>
 
       {menu && (
-        <>
-          <div className="menu-back" onMouseDown={() => setMenu(null)} />
-          <div className="menu" role="menu" style={{ left: menu.x, top: menu.y }}>
-            <button role="menuitem" autoFocus onClick={choose(() => openSession(project.id, menu.id))}>Open in a tab</button>
-            <button role="menuitem" onClick={choose(() => setEditing(menu.id))}>Rename</button>
-            <hr />
-            {project.folders.filter((f) => f !== menuFolder).map((f) => (
-              <button key={f.id} role="menuitem" onClick={choose(() => moveToFolder(project.id, menu.id, f.id))}>Move to {f.name}</button>
-            ))}
-            {menuFolder && <button role="menuitem" onClick={choose(() => moveToFolder(project.id, menu.id, null))}>Take out of folder</button>}
-            <button role="menuitem" onClick={choose(() => newFolder(menu.id))}>Move to a new folder</button>
-            <hr />
-            <button role="menuitem" className="danger-text" onClick={choose(() => setRemoving(menu.id))}>Remove</button>
-          </div>
-        </>
+        <Menu x={menu.x} y={menu.y} label="Session" onClose={() => setMenu(null)}>
+          <button role="menuitem" onClick={choose(() => openSession(project.id, menu.id))}>Open in a tab</button>
+          <button role="menuitem" onClick={choose(() => setEditing(menu.id))}>Rename</button>
+          <hr />
+          {project.folders.filter((f) => f !== menuFolder).map((f) => (
+            <button key={f.id} role="menuitem" onClick={choose(() => moveToFolder(project.id, menu.id, f.id))}>Move to {f.name}</button>
+          ))}
+          {menuFolder && <button role="menuitem" onClick={choose(() => moveToFolder(project.id, menu.id, null))}>Take out of folder</button>}
+          <button role="menuitem" onClick={choose(() => newFolder(menu.id))}>Move to a new folder</button>
+          <hr />
+          <button role="menuitem" className="danger-text" onClick={choose(() => setRemoving(menu.id))}>Remove</button>
+        </Menu>
       )}
     </aside>
   );

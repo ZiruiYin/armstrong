@@ -54,7 +54,10 @@ export interface Project {
   id: string;
   name: string;
   path: string;
+  /** A closed project is kept as it was, and comes back from the list behind +. */
   open: boolean;
+  /** When you last went to it. */
+  usedAt?: number;
   defaults: Selection;
   tabs: Tab[];
   activeTab: string | null;
@@ -97,15 +100,16 @@ export const nothing = (): Selection => ({ skills: {}, plugins: {}, folders: {} 
 export const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 export function newProject(path: string, defaults: Selection = nothing()): Project {
-  return { id: uid(), name: folderName(path), path, open: true, defaults, tabs: [], activeTab: null, folders: [] };
+  return { id: uid(), name: folderName(path), path, open: false, defaults, tabs: [], activeTab: null, folders: [] };
 }
 
-/** The first time Armstrong opens: one project, at your home folder, with one session. */
+/** The projects you went to last, open or not. */
+export const recentProjects = (projects: Project[], most = 10): Project[] =>
+  [...projects].reverse().sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0)).slice(0, most);
+
+/** The first time Armstrong opens: one project, at your home folder. */
 export function firstTime(home: string): Saved {
   const project = newProject(home);
-  const tab = { id: uid(), sessionId: uid() };
-  project.tabs.push(tab);
-  project.activeTab = tab.id;
   return { panels: { left: true, right: false }, fontSize: 13, activeProject: project.id, pluginFolders: [], projects: [project], sessions: {} };
 }
 

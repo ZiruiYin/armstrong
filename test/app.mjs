@@ -22,6 +22,18 @@ fs.mkdirSync(path.join(dir, 'real folder'));
 fs.symlinkSync(path.join(dir, 'real folder'), path.join(dir, 'project one'), 'junction');
 fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: write-tests\ndescription: Writes tests.\n---\n');
 
+// A folder where Claude was used before Armstrong.
+fs.mkdirSync(path.join(dir, 'project two'));
+const past = path.join(dir, 'claude', 'projects', fs.realpathSync.native(path.join(dir, 'project two')).replace(/[^a-zA-Z0-9]/g, '-'));
+fs.mkdirSync(past, { recursive: true });
+for (const [said, hoursAgo] of [['said last', 1], ['said first', 5]]) {
+  const sessionId = crypto.randomUUID();
+  const file = path.join(past, `${sessionId}.jsonl`);
+  fs.writeFileSync(file, `${JSON.stringify({ type: 'user', sessionId, message: { role: 'user', content: said } })}\n`);
+  const at = Date.now() / 1000 - hoursAgo * 3600;
+  fs.utimesSync(file, at, at);
+}
+
 const quote = (s) => `'${s}'`;
 /** Shells that work in our folder or were started for this check. */
 const strays = () => {

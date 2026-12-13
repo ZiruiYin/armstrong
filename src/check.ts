@@ -1,6 +1,6 @@
 import { emit } from '@tauri-apps/api/event';
 import * as engine from './engine';
-import type { Tab } from './model';
+import { newProject, nothing, recentProjects, type Tab } from './model';
 import * as store from './store';
 import { findScreen, type Screen } from './terminals';
 
@@ -61,7 +61,7 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   await until('a new session in the home folder', () => shows('STAND-IN ready: new') && status() === 'new');
   done('opens at the home folder with one session');
 
-  store.addProject(`${folder}/project one`, { skills: {}, plugins: {}, folders: {} });
+  await store.addProject(`${folder}/project one`, nothing());
   await until('a session in the new project', () => shows('STAND-IN ready: new'));
   type('hello');
   await until('an answer', () => shows('ANSWER to hello'));
@@ -156,6 +156,32 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   await until('the tab to close', () => project().tabs.length === 2);
   if (store.now().running.some((l) => l.sessionId === gone)) await until('its program to stop', () => !store.now().running.some((l) => l.sessionId === gone));
   done('closing a tab stops its session');
+
+  const many = Array.from({ length: 12 }, (_, i) => ({ ...newProject(`/p${i}`), usedAt: i }));
+  if (recentProjects(many).map((p) => p.name).join() !== 'p11,p10,p9,p8,p7,p6,p5,p4,p3,p2') throw new Error('Not the 10 most recent projects');
+  const one = project().id;
+  const starts = { ...nothing(), skills: { 'write-tests': false } };
+  store.setDefaults(one, starts);
+  await store.closeProject(one);
+  if (project().id === one) throw new Error('The project should be closed');
+  document.querySelector<HTMLElement>('[aria-label="Open project"]')!.click();
+  const items = () => [...document.querySelectorAll<HTMLElement>('.menu [role=menuitem]')];
+  await until('the list of recent projects', () => items().length === 3);
+  if (!items()[0]!.textContent!.trim().startsWith('project one') || items()[2]!.textContent!.trim() !== 'Choose Folder') throw new Error(`Wrong list: ${items().map((x) => x.textContent).join(' | ')}`);
+  items()[0]!.click();
+  await until('its most recent session', () => project().id === one && shows('EARLIER delete me'));
+  if (on('.menu') || on('dialog')) throw new Error('It should open without asking');
+  if (project().tabs.length !== 3 || project().folders.length !== 1 || JSON.stringify(project().defaults) !== JSON.stringify(starts)) throw new Error('The project did not come back as it was');
+  await store.closeTab(tab()!.id, true);
+  done('+ lists recent projects, and brings one back as it was');
+
+  await store.addProject(`${folder}/project two`, nothing());
+  await until('the most recent of the sessions that were there', () => project().name === 'project two' && shows('EARLIER said last'));
+  if (project().tabs.length !== 1) throw new Error('It should open one session');
+  await store.closeProject(project().id);
+  await store.showProject(one);
+  done('a new project opens on its most recent session');
+
   store.openSession(project().id, id);
   await wait(600);
 }

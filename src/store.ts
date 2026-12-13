@@ -254,21 +254,49 @@ export function stepTab(by: 1 | -1): void {
 
 /* ---------- Projects ---------- */
 
-export const showProject = (id: string): void => {
-  change((s) => ({ ...s, activeProject: id }));
-  void refresh();
-};
+const projectOf = (id: string): Project | undefined => now().saved.projects.find((p) => p.id === id);
 
-export function addProject(path: string, defaults: Selection): void {
-  const known = now().saved.projects.find((p) => samePath(p.path, path));
-  if (known) {
-    changeProject(known.id, (p) => ({ ...p, open: true, defaults }));
-    return showProject(known.id);
+/** Counts visits, so that of two quick clicks the last one wins. */
+let visits = 0;
+
+/**
+ * Go to a project, and open it if it was closed. When it opens, or has no tab, its most recent
+ * session comes up. A new session is only for a folder that has none.
+ */
+export async function showProject(id: string): Promise<void> {
+  const visit = ++visits;
+  let project = projectOf(id);
+  if (!project) return;
+  let latest: string | undefined;
+  if (!project.open || !project.tabs.length) {
+    const [list] = await Promise.all([refreshList(project), refreshMissing([project.path])]);
+    latest = list[0]?.id;
+    project = projectOf(id);
+    if (visit !== visits || !project) return;
   }
+  const opening = !project.open;
+  changeProject(id, (p) => ({ ...p, open: true, usedAt: Date.now() }));
+  change((s) => ({ ...s, activeProject: id }));
+  if (!now().missing.includes(project.path)) {
+    if (latest) openSession(id, latest);
+    else if (opening && !project.tabs.length) newSession(id);
+  }
+  void refresh();
+}
+
+export async function addProject(path: string, defaults: Selection): Promise<void> {
   const project = newProject(path, defaults);
   change((s) => ({ ...s, projects: [...s.projects, project] }));
-  showProject(project.id);
-  newSession(project.id);
+  await showProject(project.id);
+}
+
+/** Let the system's own window pick a folder. Gives back its path if Armstrong does not know it yet. */
+export async function chooseFolder(): Promise<string | null> {
+  const path = await engine.pickFolder('Choose a project folder', activeProject(now())?.path ?? now().home);
+  const known = path && now().saved.projects.find((p) => samePath(p.path, path));
+  if (!known) return path;
+  await showProject(known.id);
+  return null;
 }
 
 /** Its tabs stop, and come back when the project is opened again. */
@@ -299,7 +327,8 @@ export async function findFolder(id: string): Promise<void> {
   const path = await engine.pickFolder('Where is this project now?', now().home);
   if (!path) return;
   changeProject(id, (p) => ({ ...p, path, name: folderName(path) }));
-  await refresh();
+  await refreshMissing();
+  await showProject(id);
 }
 
 export function forgetProject(id: string): void {
@@ -439,11 +468,10 @@ export function setFontSize(px: number): void {
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-export async function refreshList(): Promise<void> {
-  const project = activeProject(now());
-  if (!project) return;
+export async function refreshList(project = activeProject(now())): Promise<Session[]> {
+  if (!project) return [];
   const list = await engine.listSessions(project.path).catch(() => null);
-  if (!list) return;
+  if (!list) return now().lists[project.id] ?? [];
   if (!same(list, now().lists[project.id])) set({ lists: { ...now().lists, [project.id]: list } });
   for (const s of list) {
     const known = now().saved.sessions[s.id];
@@ -453,6 +481,7 @@ export async function refreshList(): Promise<void> {
     if (known.renamedAt && title === known.title && s.title !== known.title) void engine.renameSession(s.id, known.title);
     if (!known.started || title !== known.title) changeKnown(s.id, { started: true, title });
   }
+  return list;
 }
 
 const addonsAt: Record<string, number> = {};
@@ -464,8 +493,9 @@ export async function refreshAddons(must = false): Promise<void> {
   if (addons && !same(addons, now().addons[project.id])) set({ addons: { ...now().addons, [project.id]: addons } });
 }
 
-async function refreshMissing(): Promise<void> {
-  const missing = await engine.missing(now().saved.projects.filter((p) => p.open).map((p) => p.path)).catch(() => now().missing);
+/** Looks at the open projects, and at `also`: one that is about to open. */
+async function refreshMissing(also: string[] = []): Promise<void> {
+  const missing = await engine.missing([...now().saved.projects.filter((p) => p.open).map((p) => p.path), ...also]).catch(() => now().missing);
   if (!same(missing, now().missing)) set({ missing });
 }
 
@@ -528,7 +558,7 @@ export async function open(): Promise<engine.Opening> {
     listen<{ tabId: string; run: number }>('tab-ended', (e) => onEnded(e.payload)),
     listen('close-asked', () => void onCloseAsked()),
   ]);
-  if (!start.screen) void saveNow();
+  if (!start.screen) await showProject(now().saved.activeProject!);
   listeners.forEach((fn) => fn());
   void refresh();
   setInterval(() => document.visibilityState === 'visible' && void refreshList(), 4000);

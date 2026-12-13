@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.1.0, 2026-12-13. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.2.0, 2026-12-13. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -25,12 +25,14 @@ installer for other people, and any of canvas-ide's drawing features.
 | Sessions list | The same list as `/resume`, including sessions started outside Armstrong |
 | Skills and plugins | Tick boxes, then **Save Selection** restarts that session with the change |
 | Root folder | The first time, one project opens at your home folder, `C:\Users\zirui` |
+| Opening a project | + lists the 10 most recent projects, then **Choose Folder**. Their settings are kept |
+| What a project opens with | Its most recent session, not a new one |
 | Plugins loaded from a folder | **Add plugin folder** gives them a tick box too (`--plugin-dir`) |
 | Save Selection while Claude works | Waits until the reply is finished, then restarts |
 | Removing a session | Its conversation file goes to the Recycle Bin |
 | Old conversations | Claude's own default: deleted after 30 days. Armstrong does not change it |
 | Windows and Mac | One program, built for both |
-| Version | 0.1.0, shown at the top right of the window |
+| Version | Shown at the top right of the window |
 | Documentation | `FEATURES.md`, updated with every change |
 | Code | `app/` in the Armstrong folder, its own git history, nothing shared with canvas-ide |
 
@@ -80,6 +82,16 @@ Claudes at once. Starting a tab resumes its conversation and sends nothing to Cl
 
 What cannot come back: a half-finished reply, text you typed but did not send, and other commands
 that were running, such as a dev server.
+
+### Projects
+- **+** lists the 10 projects you went to last, open ones too. Under them, **Choose Folder** opens the
+  system's folder window. With fewer than 10, it lists the ones there are.
+- A project from the list comes back as you left it: starting ticks, folders and tabs. Nothing is asked.
+  Only a folder that is new to Armstrong asks which plugins and skills its new sessions start with.
+- When a project opens, its most recent session comes up, also one that was made outside Armstrong.
+  A folder without sessions gets a new one. Going back to a project that is still open shows the tab
+  you left it on.
+- If that session is open in another terminal, the tab says so, as it always does.
 
 ### Tabs
 - Dots: amber is working, blue is waiting for your answer, green is finished, hollow is not started,

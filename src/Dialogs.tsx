@@ -22,9 +22,9 @@ export function Defaults({ path, project, pluginFolders, onClose }: {
   }, [path, pluginFolders]);
 
   return (
-    <Modal title={project && project.open ? `Defaults for ${project.name}` : 'Confirm plugins and skills'} onClose={onClose} size="wide">
+    <Modal title={project ? `Defaults for ${project.name}` : 'Confirm plugins and skills'} onClose={onClose} size="wide">
       <p className="modal-note">
-        {project && project.open
+        {project
           ? 'Every new session in this project starts with these on. Sessions you already have keep their own.'
           : <>Every new session in <code>{path}</code> starts with these on. You can change this later from the gear on the project tab.</>}
       </p>
@@ -41,12 +41,12 @@ export function Defaults({ path, project, pluginFolders, onClose }: {
         <button
           className="btn primary"
           onClick={() => {
-            if (project?.open) setDefaults(project.id, choice);
-            else addProject(path, choice);
+            if (project) setDefaults(project.id, choice);
+            else void addProject(path, choice);
             onClose();
           }}
         >
-          {project?.open ? 'Save defaults' : 'Add project'}
+          {project ? 'Save defaults' : 'Add project'}
         </button>
       </footer>
     </Modal>

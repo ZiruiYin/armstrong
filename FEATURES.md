@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.1.0.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
+**Version 0.2.0.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
 there with real Claude yet.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -25,7 +25,9 @@ Claude), **built, not tried**.
 | Feature | Windows | Mac |
 |---|---|---|
 | A tab for each project folder | works | checked |
-| + opens the system's folder picker | built, not tried | built, not tried |
+| + lists your 10 most recent projects. Picking one brings it back with its settings, folders and tabs | works | built, not tried |
+| Choose Folder, under that list, opens File Explorer's (or Finder's) folder window | built, not tried | built, not tried |
+| Opening a project brings up its most recent session; a new one only if it has none | works | built, not tried |
 | Gear: starting skills and plugins for new sessions | works | built, not tried |
 | A moved folder keeps its tab, and offers Find folder or Remove project | works | built, not tried |
 
@@ -70,4 +72,6 @@ Claude), **built, not tried**.
 
 ## Changes
 
-- **0.1.0**: first version.
+- **0.2.0** (2026-12-13): the + for projects opens a list of your 10 most recent projects, with Choose
+  Folder under it. Opening a project brings up its most recent session instead of a new one.
+- **0.1.0** (2026-12-13): first version.

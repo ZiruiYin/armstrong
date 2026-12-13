@@ -1,17 +1,16 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent as Click } from 'react';
 import { AddonPanel } from './AddonPanel';
 import { Ask, Defaults } from './Dialogs';
-import * as engine from './engine';
-import { samePath, type Project } from './model';
+import { recentProjects, type Project } from './model';
 import { SessionsPanel, type Drag } from './SessionsPanel';
 import {
-  activeProject, activeTab, closeProject, closeTab, findFolder, forgetProject, newSession, notice, now, rename, setFontSize, showPanel, showProject, showTab, statusOfTab, stepTab, titleOf, useStore, type State,
+  activeProject, activeTab, chooseFolder, closeProject, closeTab, findFolder, forgetProject, newSession, notice, now, rename, setFontSize, showPanel, showProject, showTab, statusOfTab, stepTab, titleOf, useStore, type State,
 } from './store';
 import { Cover, TerminalView } from './TerminalView';
 import { isMac } from './engine';
 import { findScreen } from './terminals';
-import { Dot, Icon, InlineEdit } from './ui';
+import { Dot, Icon, InlineEdit, Menu } from './ui';
 
 const keys = isMac ? { tab: '⌘T', close: '⌘W' } : { tab: 'Ctrl+Shift+T', close: 'Ctrl+Shift+W' };
 
@@ -38,6 +37,7 @@ export default function App() {
   const s = useStore();
   const [drag, setDrag] = useState<Drag | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [picking, setPicking] = useState<{ x: number; y: number } | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
 
@@ -71,12 +71,9 @@ export default function App() {
   const tab = activeTab(project);
   const configured = s.saved.projects.find((p) => p.id === configuring);
 
-  const add = async () => {
-    const path = await engine.pickFolder('Choose a project folder', project?.path ?? s.home);
-    if (!path) return;
-    const open = s.saved.projects.find((p) => p.open && samePath(p.path, path));
-    if (open) showProject(open.id);
-    else setAdding(path);
+  const pick = (e: Click) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setPicking({ x: Math.max(8, Math.min(r.left, window.innerWidth - 328)), y: r.bottom + 4 });
   };
 
   return (
@@ -85,7 +82,7 @@ export default function App() {
         <nav className="projects" aria-label="Projects">
           {s.saved.projects.filter((p) => p.open).map((p) => (
             <div key={p.id} className={p === project ? 'project-tab on' : 'project-tab'}>
-              <button className="project-name" aria-current={p === project ? 'page' : undefined} title={p.path} onClick={() => showProject(p.id)}>
+              <button className="project-name" aria-current={p === project ? 'page' : undefined} title={p.path} onClick={() => void showProject(p.id)}>
                 <Icon name="folder" /> <span>{p.name}</span>
               </button>
               <span className="project-tools">
@@ -94,7 +91,7 @@ export default function App() {
               </span>
             </div>
           ))}
-          <button className="icon-btn add" aria-label="Add project" title="Add project" onClick={() => void add()}><Icon name="plus" /></button>
+          <button className="icon-btn add" aria-label="Open project" title="Open project" aria-haspopup="menu" onClick={pick}><Icon name="plus" /></button>
         </nav>
         <span className="version" title="Armstrong's version">v{s.version}</span>
       </header>
@@ -138,14 +135,24 @@ export default function App() {
       ) : (
         <div className="no-project">
           <p>Pick a folder to work in. Its Claude sessions will show up here.</p>
-          <button className="btn primary" onClick={() => void add()}>Add project</button>
+          <button className="btn primary" aria-haspopup="menu" onClick={pick}>Open project</button>
         </div>
       )}
 
       {drag && <div className="ghost-row" style={{ left: drag.x + 12, top: drag.y + 8 }}>{drag.title}</div>}
-      {adding && (
-        <Defaults path={adding} project={s.saved.projects.find((p) => samePath(p.path, adding))} pluginFolders={s.saved.pluginFolders} onClose={() => setAdding(null)} />
+      {picking && (
+        <Menu x={picking.x} y={picking.y} label="Open project" wide onClose={() => setPicking(null)}>
+          {recentProjects(s.saved.projects).map((p) => (
+            <button key={p.id} role="menuitem" title={p.path} onClick={() => { setPicking(null); void showProject(p.id); }}>
+              <Icon name="folder" /> <span className="recent">{p.name}<small>{p.path}</small></span>
+              {p.open && <span className="count">Open</span>}
+            </button>
+          ))}
+          {s.saved.projects.length > 0 && <hr />}
+          <button role="menuitem" onClick={() => { setPicking(null); void chooseFolder().then(setAdding); }}><Icon name="folderPlus" /> Choose Folder</button>
+        </Menu>
       )}
+      {adding && <Defaults path={adding} pluginFolders={s.saved.pluginFolders} onClose={() => setAdding(null)} />}
       {configured && <Defaults key={configured.id} path={configured.path} project={configured} pluginFolders={s.saved.pluginFolders} onClose={() => setConfiguring(null)} />}
       {s.question && <Ask question={s.question} />}
       {s.notice && (

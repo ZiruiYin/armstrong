@@ -164,6 +164,12 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .menu { position: fixed; z-index: 21; width: 200px; padding: 5px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px rgb(27 33 35 / 0.12), 0 8px 24px rgb(27 33 35 / 0.18); }
 .menu button { display: block; width: 100%; padding: 5px 9px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu button:hover { background: var(--hover); }
+.menu { overflow-y: auto; }
+.menu.wide { width: 320px; }
+.menu.wide button { display: flex; align-items: center; gap: 9px; }
+.menu.wide svg, .menu.wide .count { flex: none; }
+.recent { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.recent small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--soft); font-size: 11px; }
 .menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .danger-text { color: var(--danger); }
 
