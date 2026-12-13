@@ -26,6 +26,13 @@ pub struct Live {
     pub tab_id: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct Now {
+    pub live: Vec<Live>,
+    /// Tabs whose shell shows its prompt, because Claude was left or never started.
+    pub prompts: Vec<String>,
+}
+
 #[derive(Default)]
 pub struct Watcher {
     homes: HashMap<(u32, u64), Option<String>>,
@@ -33,7 +40,7 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    pub fn look(&mut self, shells: &HashMap<u32, String>) -> Vec<Live> {
+    pub fn look(&mut self, shells: &HashMap<u32, String>) -> Now {
         let mut all = self.records(!shells.is_empty());
         let alive = Procs::only(&all.iter().map(|l| l.pid).collect::<Vec<_>>());
         all.retain(|l| alive.alive(l.pid));
@@ -57,7 +64,15 @@ impl Watcher {
             }
         }
         all.sort_by_key(|l| (l.started_at, l.pid));
-        all
+        // Claude asks some things, such as whether you trust a folder, before it reports itself.
+        let mut prompts: Vec<String> = shells
+            .iter()
+            .filter(|(_, tab)| !all.iter().any(|l| l.tab_id.as_ref() == Some(tab)))
+            .filter(|(pid, _)| now.get_or_insert_with(Procs::now).idle(**pid))
+            .map(|(_, tab)| tab.clone())
+            .collect();
+        prompts.sort();
+        Now { live: all, prompts }
     }
 
     /// Claude keeps a small file for each running session. If those ever change, ask Claude itself.

@@ -26,7 +26,7 @@ use tauri_plugin_dialog::DialogExt;
 
 /// The sessions running right now, as last seen.
 #[derive(Default)]
-struct Running(Mutex<Vec<live::Live>>);
+struct Running(Mutex<live::Now>);
 
 /// Set once the screen can ask "Close anyway?". Before that, closing just closes.
 #[derive(Default)]
@@ -39,7 +39,7 @@ struct Opening {
     home: PathBuf,
     platform: &'static str,
     claude_found: bool,
-    running: Vec<live::Live>,
+    running: live::Now,
     /// Set when this run is the automatic check: the folder it may play in.
     check: Option<PathBuf>,
 }
@@ -215,6 +215,17 @@ fn note_place(window: &WebviewWindow) {
     saved.set_place(place);
 }
 
+/// Tests stay out of the way of whoever is using this computer: off the screen, and never in front.
+fn away() -> bool {
+    env::var_os("ARMSTRONG_AWAY").is_some()
+}
+
+fn to_front(window: &WebviewWindow) {
+    if !away() {
+        let _ = window.set_focus();
+    }
+}
+
 fn open_window(app: &tauri::App) -> tauri::Result<()> {
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
         .title("Armstrong")
@@ -225,13 +236,10 @@ fn open_window(app: &tauri::App) -> tauri::Result<()> {
         .focused(false)
         .enable_clipboard_access()
         .build()?;
-    if env::var_os("ARMSTRONG_AWAY").is_some() {
-        // Tests stay out of the way of whoever is using this computer.
+    if away() {
         let _ = window.set_skip_taskbar(true);
         window.set_position(PhysicalPosition::new(-20_000, -20_000))?;
-        return window.show();
-    }
-    if let Some(p) = app.state::<Saved>().place() {
+    } else if let Some(p) = app.state::<Saved>().place() {
         // Only where a screen still is: the second one may be unplugged by now.
         let seen = window.available_monitors()?.iter().any(|m| {
             let (at, size) = (m.position(), m.size());
@@ -247,7 +255,7 @@ fn open_window(app: &tauri::App) -> tauri::Result<()> {
         }
     }
     window.show()?;
-    let _ = window.set_focus();
+    to_front(&window);
     let own = window.clone();
     window.on_window_event(move |event| match event {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => note_place(&own),
@@ -274,7 +282,7 @@ fn main() {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
-                let _ = window.set_focus();
+                to_front(&window);
             }
         }));
     }

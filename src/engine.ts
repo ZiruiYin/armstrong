@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { Addon, Addons, Live, Saved, Selection, Session } from './model';
+import type { Addon, Addons, Now, Saved, Selection, Session } from './model';
 
 /* What the screen can ask of the Rust side. Each one matches a command in src-tauri/src/main.rs. */
 
@@ -8,7 +8,7 @@ export interface Opening {
   home: string;
   platform: 'windows' | 'mac';
   claudeFound: boolean;
-  running: Live[];
+  running: Now;
   /** Set when this run is the automatic check: the folder it may play in. */
   check: string | null;
 }

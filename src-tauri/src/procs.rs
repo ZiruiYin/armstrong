@@ -61,6 +61,14 @@ impl Procs {
             .collect()
     }
 
+    /// Nothing is running in this shell: it shows its prompt.
+    pub fn idle(&self, shell: u32) -> bool {
+        // Windows gives every program a console host. That is not something you started.
+        !self.0.processes().values().any(|p| {
+            p.parent() == Some(Pid::from_u32(shell)) && !p.name().eq_ignore_ascii_case("conhost.exe")
+        })
+    }
+
     fn kill(&self, pid: u32) {
         if let Some(p) = self.0.process(Pid::from_u32(pid)) {
             p.kill();

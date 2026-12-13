@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import * as engine from './engine';
 import {
   combine, firstTime, folderName, newProject, nothing, samePath, uid,
-  type Addon, type AddonKind, type Addons, type Folder, type Known, type Live, type Project, type Saved, type Selection, type Session, type Status, type Tab,
+  type Addon, type AddonKind, type Addons, type Folder, type Known, type Live, type Now, type Project, type Saved, type Selection, type Session, type Status, type Tab,
 } from './model';
 import { allScreens, dropScreen, findScreen, screenFor } from './terminals';
 
@@ -32,6 +32,8 @@ export interface State {
   version: string;
   claudeFound: boolean;
   running: Live[];
+  /** Tabs whose shell shows its prompt: Claude was left, or never started. */
+  prompts: string[];
   runs: Record<string, Run>;
   lists: Record<string, Session[]>;
   addons: Record<string, Addons>;
@@ -177,7 +179,7 @@ export async function restartTab(tabId: string): Promise<void> {
   findScreen(tabId)?.stopped();
   setRun(tabId, { state: 'starting' });
   await engine.tabClose(tabId).catch(() => undefined);
-  set({ running: now().running.filter((l) => l.tabId !== tabId) });
+  set({ running: now().running.filter((l) => l.tabId !== tabId), prompts: now().prompts.filter((t) => t !== tabId) });
   setRun(tabId, null);
   await startTab(tabId);
 }
@@ -469,8 +471,8 @@ async function refreshMissing(): Promise<void> {
 
 export const refresh = (): Promise<unknown> => Promise.all([refreshMissing(), refreshList(), refreshAddons()]);
 
-function onRunning(running: Live[]): void {
-  set({ running });
+function onRunning({ live: running, prompts }: Now): void {
+  set({ running, prompts });
   for (const live of running) {
     if (!live.tabId) continue;
     const found = homeOf(live.tabId);
@@ -517,12 +519,12 @@ export async function open(): Promise<engine.Opening> {
   const [start, version] = await Promise.all([engine.opening(), getVersion()]);
   state = {
     saved: start.screen ?? firstTime(start.home),
-    home: start.home, version, claudeFound: start.claudeFound, running: start.running,
+    home: start.home, version, claudeFound: start.claudeFound, running: start.running.live, prompts: start.running.prompts,
     runs: {}, lists: {}, addons: {}, ticks: {}, queued: [], missing: [], notice: null, question: null,
   };
   await refreshMissing();
   await Promise.all([
-    listen<Live[]>('running', (e) => onRunning(e.payload)),
+    listen<Now>('running', (e) => onRunning(e.payload)),
     listen<{ tabId: string; run: number }>('tab-ended', (e) => onEnded(e.payload)),
     listen('close-asked', () => void onCloseAsked()),
   ]);

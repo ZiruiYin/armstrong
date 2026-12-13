@@ -180,7 +180,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .term-host { position: relative; flex: 1; min-height: 0; padding: 8px 4px 6px 12px; }
 .term-host > .hold { width: 100%; height: 100%; }
 .screen, .screen .xterm { width: 100%; height: 100%; }
-.screen .xterm-viewport { background: transparent !important; }
+.screen .xterm-viewport { background: transparent !important; overflow: hidden; }
 .term-note { flex: none; padding: 7px 14px; background: #3a3018; color: #f0cb78; }
 .cover { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; background: var(--term); color: var(--term-ink); text-align: center; }
 .cover h3 { margin: 0; font-size: 15px; }
@@ -226,6 +226,6 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
   .chev { transition: none; }
 }
 
-/* Claude takes a moment to start, so this only shows when it really is not there. */
-.panel-foot.late { animation: late 0s 8s both; }
+/* The shell itself takes a moment before it starts Claude. */
+.panel-foot.late { animation: late 0s 3s both; }
 @keyframes late { from { visibility: hidden; } to { visibility: visible; } }

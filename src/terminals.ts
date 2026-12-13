@@ -67,6 +67,7 @@ export class Screen {
       readText: () => '',
       writeText: (_: ClipboardSelectionType, text: string) => navigator.clipboard.writeText(text),
     }));
+    this.keepDragging();
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
     this.term.onData((data) => this.send(data));
     this.term.onBinary((data) => this.send(data));
@@ -77,6 +78,23 @@ export class Screen {
       // Like Windows Terminal, unless the program in the tab handles the mouse itself.
       if (isMac || this.term.modes.mouseTrackingMode !== 'none') return;
       if (!this.copy()) void navigator.clipboard.readText().then((t) => this.term.paste(t), () => undefined);
+    });
+  }
+
+  /**
+   * Claude asks for the mouse again after a pause, often just as you press the button: clicks (1000),
+   * then drags (1002), then everything (1003). xterm forgets the drag at the first of these, and
+   * selecting text fails. So while a button is held, a request for less than there is does nothing.
+   */
+  private keepDragging(): void {
+    let held = false;
+    this.el.addEventListener('mousedown', () => {
+      held = true;
+      window.addEventListener('mouseup', () => { held = false; }, { capture: true, once: true });
+    }, true);
+    this.term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => {
+      const mode = this.term.modes.mouseTrackingMode;
+      return held && (mode === 'drag' || mode === 'any') && params.every((p) => p === 1000 || p === 1002);
     });
   }
 

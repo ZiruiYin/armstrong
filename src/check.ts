@@ -1,7 +1,8 @@
+import { emit } from '@tauri-apps/api/event';
 import * as engine from './engine';
 import type { Tab } from './model';
 import * as store from './store';
-import { findScreen } from './terminals';
+import { findScreen, type Screen } from './terminals';
 
 /* The automatic check. It runs inside the real window, on Windows and on Mac, with a stand-in for
    Claude. `node test/app.mjs` starts it twice: the second time everything has to be back. */
@@ -28,6 +29,29 @@ const status = () => store.statusOfTab(store.now(), tab()!);
 const title = () => store.titleOf(store.now(), tab()!.sessionId);
 const on = (q: string) => document.querySelector(q);
 
+/** Press, let the program ask for the mouse again, move, let go. The program must hear the move. */
+async function dragging(screen: Screen): Promise<void> {
+  const { term } = screen;
+  const ask = (modes: string) => new Promise<void>((r) => term.write(modes, r));
+  const reports: string[] = [];
+  const heard = term.onData((data) => reports.push(data));
+  screen['open'] = false; // The shell does not need to hear this.
+  const all = '\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h';
+  await ask(all);
+  const el = term.element!.querySelector('.xterm-screen')!;
+  const at = el.getBoundingClientRect();
+  const mouse = (kind: string, x: number, buttons: number) =>
+    el.dispatchEvent(new MouseEvent(kind, { clientX: at.x + x, clientY: at.y + 30, buttons, bubbles: true, cancelable: true }));
+  mouse('mousedown', 40, 1);
+  await ask(all);
+  mouse('mousemove', 140, 1);
+  mouse('mouseup', 140, 0);
+  await ask('\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l');
+  screen['open'] = true;
+  heard.dispose();
+  if (!reports.some((r) => r.startsWith('\x1b[<32;'))) throw new Error(`The drag was lost: ${JSON.stringify(reports)}`);
+}
+
 async function first(folder: string, done: (what: string) => void): Promise<void> {
   if (on('.version')?.textContent !== `v${store.now().version}`) throw new Error('No version at the top right');
   const right = on('.version')!.getBoundingClientRect().right;
@@ -49,6 +73,9 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   type('');
   await until('all 2000 letters', () => shows('COUNTED 2000 in order'));
   done('loses no letters when typing fast');
+
+  await dragging(findScreen(tab()!.id)!);
+  done('keeps a mouse drag when Claude asks for the mouse again');
 
   const id = tab()!.sessionId;
   await store.rename(id, 'My name');
@@ -88,6 +115,15 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   done('asks before a restart clears unsent text, and only then');
 
   await until('Claude in the tab', () => status() === 'finished');
+  type('work 2');
+  await until('working', () => status() === 'working');
+  await emit('close-asked'); // What the window's close button sends.
+  await until('a question about closing', () => store.now().question?.title === 'Claude is still working');
+  store.now().question!.answer(false);
+  await until('the reply, with Armstrong still open', () => shows('ANSWER to work 2'));
+  done('asks before closing while Claude works');
+
+  await until('Claude in the tab', () => status() === 'finished');
   type('ask');
   await until('waiting for an answer', () => status() === 'waiting');
   done('shows when Claude waits for an answer');
@@ -97,7 +133,7 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   done('follows /clear to the new session');
 
   type('/exit');
-  await until('Claude to be gone', () => !store.liveIn(store.now(), tab()!.id));
+  await until('the Start Claude button', () => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start Claude'));
   type('echo still-$(1+1)-here'.replace('$(1+1)', project().path.includes('\\') || /^[A-Za-z]:/.test(project().path) ? '$(1+1)' : '$((1+1))'));
   await until('a normal prompt', () => shows('still-2-here'));
   if (!shows('project one')) throw new Error('The prompt should be in the project folder');

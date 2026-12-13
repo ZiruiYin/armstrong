@@ -31,6 +31,12 @@ export interface Live {
   tabId: string | null;
 }
 
+export interface Now {
+  live: Live[];
+  /** Tabs whose shell shows its prompt. */
+  prompts: string[];
+}
+
 export interface Tab {
   id: string;
   sessionId: string;
