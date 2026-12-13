@@ -43,6 +43,8 @@ pub fn shell(cwd: &Path, claude: Option<&[String]>) -> CommandBuilder {
     for (k, v) in ENV.iter() {
         cmd.env(k, v);
     }
+    // So a folder that is a link keeps its own name in the prompt, as after `cd`.
+    cmd.env("PWD", cwd);
     cmd
 }
 
