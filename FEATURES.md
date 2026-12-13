@@ -25,9 +25,9 @@ Claude), **built, not tried**.
 | Feature | Windows | Mac |
 |---|---|---|
 | A tab for each project folder | works | checked |
-| + lists your 10 most recent projects. Picking one brings it back with its settings, folders and tabs | works | built, not tried |
+| + lists your 10 most recent projects. Picking one brings it back with its settings, folders and tabs | works | checked |
 | Choose Folder, under that list, opens File Explorer's (or Finder's) folder window | built, not tried | built, not tried |
-| Opening a project brings up its most recent session; a new one only if it has none | works | built, not tried |
+| Opening a project brings up its most recent session; a new one only if it has none | works | checked |
 | Gear: starting skills and plugins for new sessions | works | built, not tried |
 | A moved folder keeps its tab, and offers Find folder or Remove project | works | built, not tried |
 
