@@ -55,7 +55,7 @@ Marks: **works** (tried by a person or a test on that system), **built, not trie
 
 | Feature | Windows | Mac |
 |---|---|---|
-| The same list as `/resume` | works | not built yet |
+| The same list as `/resume`, also when the project folder is a link | works | not built yet |
 | Click or drag to open; folders to group | works | not built yet |
 | Remove, to the Recycle Bin or Trash | works | not built yet |
 | Will not open a session that is open elsewhere; offers a copy | works | not built yet |

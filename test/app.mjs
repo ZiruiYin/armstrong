@@ -17,7 +17,9 @@ if (!program) throw new Error('Build Armstrong first: npm run build');
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'armstrong-check-')));
 const skill = path.join(dir, 'claude', 'skills', 'write-tests');
 fs.mkdirSync(skill, { recursive: true });
-fs.mkdirSync(path.join(dir, 'project one'));
+// The project is a link, as some people have. Claude keeps conversations under the real folder.
+fs.mkdirSync(path.join(dir, 'real folder'));
+fs.symlinkSync(path.join(dir, 'real folder'), path.join(dir, 'project one'), 'junction');
 fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: write-tests\ndescription: Writes tests.\n---\n');
 
 const quote = (s) => `'${s}'`;

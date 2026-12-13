@@ -17,14 +17,15 @@ if (args[0] === 'plugin') {
 const resumed = after('--resume');
 let id = after('--session-id') ?? resumed ?? crypto.randomUUID();
 const startedAt = Date.now();
-const folder = path.join(root, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
+const cwd = fs.realpathSync.native(process.cwd()); // Claude follows links too.
+const folder = path.join(root, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
 const file = () => path.join(folder, `${id}.jsonl`);
 const record = path.join(root, 'sessions', `${process.pid}.json`);
 fs.mkdirSync(path.dirname(record), { recursive: true });
 fs.mkdirSync(folder, { recursive: true });
 
-const report = (status) => fs.writeFileSync(record, JSON.stringify({ pid: process.pid, sessionId: id, cwd: process.cwd(), startedAt, status, name: 'folder-1', nameSource: 'derived' }));
-const note = (line) => fs.appendFileSync(file(), `${JSON.stringify({ sessionId: id, cwd: process.cwd(), ...line })}\n`);
+const report = (status) => fs.writeFileSync(record, JSON.stringify({ pid: process.pid, sessionId: id, cwd, startedAt, status, name: 'folder-1', nameSource: 'derived' }));
+const note = (line) => fs.appendFileSync(file(), `${JSON.stringify({ sessionId: id, cwd, ...line })}\n`);
 const leave = () => { fs.rmSync(record, { force: true }); process.exit(); };
 
 if (resumed && !fs.existsSync(path.join(folder, `${resumed}.jsonl`))) {

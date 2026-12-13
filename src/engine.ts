@@ -1,6 +1,8 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { Addon, Addons, Now, Saved, Selection, Session } from './model';
 
+export const isMac = navigator.userAgent.includes('Mac');
+
 /* What the screen can ask of the Rust side. Each one matches a command in src-tauri/src/main.rs. */
 
 export interface Opening {
@@ -36,7 +38,8 @@ export const tabDrawn = (tabId: string, run: number, bytes: number) => invoke<vo
 export const tabResize = (tabId: string, size: Size) => invoke<void>('tab_resize', { tabId, size });
 export const tabClose = (tabId: string) => invoke<void>('tab_close', { tabId });
 
-export const listSessions = (cwd: string) => invoke<Session[]>('list_sessions', { cwd });
+/** On a Mac, Claude writes é as one letter, while a folder's own name may hold it as two. */
+export const listSessions = (cwd: string) => invoke<Session[]>('list_sessions', { cwd: isMac ? cwd.normalize('NFC') : cwd });
 export const sessionExists = (id: string) => invoke<boolean>('session_exists', { id });
 export const renameSession = (id: string, title: string) => invoke<void>('rename_session', { id, title });
 export const removeSession = (id: string) => invoke<void>('remove_session', { id });

@@ -5,6 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import * as engine from './engine';
+import { isMac } from './engine';
 
 /* One terminal per tab. They live outside React, so switching tabs never disturbs what is in them. */
 
@@ -17,7 +18,6 @@ const THEME = {
 /** Draw this much before telling the engine, so it is not told about every few letters. */
 const REPORT_EVERY = 64 * 1024;
 
-export const isMac = navigator.userAgent.includes('Mac');
 const link = (_: MouseEvent, url: string) => void engine.openLink(url).catch(() => undefined);
 
 const PASTE = '\x1b[200~';
@@ -209,10 +209,10 @@ export class Screen {
     this.run = 0;
   }
 
-  /** The text on the screen now. */
+  /** Everything written so far that can still be scrolled to. */
   text(): string {
     const b = this.term.buffer.active;
-    return Array.from({ length: this.term.rows }, (_, i) => b.getLine(b.viewportY + i)?.translateToString(true) ?? '').join('\n');
+    return Array.from({ length: b.length }, (_, i) => b.getLine(i)?.translateToString(true) ?? '').join('\n');
   }
 
   dispose(): void {

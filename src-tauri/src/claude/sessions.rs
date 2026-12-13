@@ -26,8 +26,21 @@ fn is_id(name: &str) -> bool {
     uuid::Uuid::try_parse(name).is_ok() && name.len() == 36
 }
 
-/// The folder Claude uses for conversations started in `cwd`.
+/// The folder Claude uses for conversations started in `cwd`. Claude follows links to the real folder.
 fn folder_for(cwd: &str) -> Option<PathBuf> {
+    folder_named(cwd).or_else(|| folder_named(&real(cwd)?))
+}
+
+/// Where a link, or a short Windows name such as `RUNNER~1`, really leads.
+fn real(cwd: &str) -> Option<String> {
+    let path = fs::canonicalize(cwd).ok()?.into_os_string().into_string().ok()?;
+    Some(match path.strip_prefix(r"\\?\") {
+        Some(rest) => rest.strip_prefix(r"UNC\").map_or_else(|| rest.into(), |share| format!(r"\\{share}")),
+        None => path,
+    })
+}
+
+fn folder_named(cwd: &str) -> Option<PathBuf> {
     let plain: String =
         cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     // Claude counts in UTF-16 units, so a character outside the basic set becomes two dashes.

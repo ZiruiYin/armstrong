@@ -9,7 +9,8 @@ import {
   activeProject, activeTab, closeProject, closeTab, findFolder, forgetProject, newSession, notice, now, rename, setFontSize, showPanel, showProject, showTab, statusOfTab, stepTab, titleOf, useStore, type State,
 } from './store';
 import { Cover, TerminalView } from './TerminalView';
-import { findScreen, isMac } from './terminals';
+import { isMac } from './engine';
+import { findScreen } from './terminals';
 import { Dot, Icon, InlineEdit } from './ui';
 
 const keys = isMac ? { tab: '⌘T', close: '⌘W' } : { tab: 'Ctrl+Shift+T', close: 'Ctrl+Shift+W' };
