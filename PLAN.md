@@ -16,50 +16,53 @@ so Mac problems do not pile up at the end.
 
 ## Steps
 
+A tick means it is built and tried on Windows. The few parts not tried yet are named in `FEATURES.md`.
+The Mac column there says what is known about the Mac.
+
 ### Step 0. Empty window
-- [ ] Git repository in `app/`, with the window showing the approved layout and no real sessions yet
-- [ ] `v0.1.0` at the top right, read from `package.json`, the one place the version is written
-- [ ] One command each for run, test and build; build files kept out of OneDrive
+- [x] Git repository in `app/`, with the window showing the approved layout and no real sessions yet
+- [x] `v0.1.0` at the top right, read from `package.json`, the one place the version is written
+- [x] One command each for run, test and build; build files kept out of OneDrive
 - [ ] Automatic build and tests on Windows and Mac
 
 **Done when** the window opens on Windows, and the Mac build passes.
 
 ### Step 1. One real tab
-- [ ] PowerShell (Windows) or your normal shell (Mac), with Claude started inside it
-- [ ] Typing, pasting, images, copying out of full-screen mode, links, mouse, resizing, Chinese input
-- [ ] Leaving Claude gives a normal prompt; closing the window leaves nothing running
+- [x] PowerShell (Windows) or your normal shell (Mac), with Claude started inside it
+- [x] Typing, pasting, images, copying out of full-screen mode, links, mouse, resizing, Chinese input
+- [x] Leaving Claude gives a normal prompt; closing the window leaves nothing running
 
 **Done when** you use that one tab next to Windows Terminal and cannot name a difference that bothers you.
 **If it fails:** stop and talk. The fallback is a different way of drawing the terminal, not a patch.
 
 ### Step 2. Remember
-- [ ] The `armstrong` command, which behaves the same from any folder
-- [ ] Session tabs: new, switch, close, and the warning when Claude is working
-- [ ] Only one Armstrong at a time; typing the command again brings it forward
-- [ ] Save what is open and bring it back. Only the visible tab starts right away
+- [x] The `armstrong` command, which behaves the same from any folder
+- [x] Session tabs: new, switch, close, and the warning when Claude is working
+- [x] Only one Armstrong at a time; typing the command again brings it forward
+- [x] Save what is open and bring it back. Only the visible tab starts right away
 
 **Done when** closing, and also killing, Armstrong brings back the same tabs and conversations.
 
 ### Step 3. Projects and sessions
-- [ ] Project tabs and the system's own folder picker
-- [ ] Right panel with the `/resume` list, folders, and dragging a session into the main area
-- [ ] Coloured dots, rename, remove to the Recycle Bin (Trash on Mac)
-- [ ] Refuse to open a session that is already open elsewhere, and offer a copy
+- [x] Project tabs and the system's own folder picker
+- [x] Right panel with the `/resume` list, folders, and dragging a session into the main area
+- [x] Coloured dots, rename, remove to the Recycle Bin (Trash on Mac)
+- [x] Refuse to open a session that is already open elsewhere, and offer a copy
 
 **Done when** the list matches `/resume` in three of your projects.
 
 ### Step 4. Skills and plugins
-- [ ] Left panel with tick boxes, search, and most used first
-- [ ] **Save Selection** and **Undo**. If Claude is working, it waits for the reply to finish
-- [ ] **Add plugin folder**, for plugins such as Doppelganger
-- [ ] Starting ticks for each project, behind the gear
+- [x] Left panel with tick boxes, search, and most used first
+- [x] **Save Selection** and **Undo**. If Claude is working, it waits for the reply to finish
+- [x] **Add plugin folder**, for plugins such as Doppelganger
+- [x] Starting ticks for each project, behind the gear
 
 **Done when** a change in the middle of a real conversation works and other sessions are untouched.
 
 ### Step 5. Ready for every day
-- [ ] The failure messages in `SPEC.md` section 7
-- [ ] Icon, and one install command for each system
-- [ ] `FEATURES.md` checked line by line against the running program, then marked 0.1.0
+- [x] The failure messages in `SPEC.md` section 7
+- [x] Icon, and one install command for each system
+- [x] `FEATURES.md` checked line by line against the running program, then marked 0.1.0
 
 **Done when** you use it for a day instead of PowerShell.
 

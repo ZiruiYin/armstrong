@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-Draft 2, 2026-12-12, for version 0.1.0. Nothing is built yet. The order of work is in `PLAN.md`.
+For version 0.1.0, 2026-12-13. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -88,7 +88,8 @@ that were running, such as a dev server.
 - If you leave Claude, the tab stays a normal PowerShell, and the left panel offers **Start Claude**.
 - `/clear` and `/resume` typed inside Claude switch to another session. The tab follows.
 - Keys match Windows Terminal: `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` next. Every other
-  key goes to Claude. Browser keys such as F5 are switched off.
+  key goes to Claude. Browser keys such as F5 are switched off. `Ctrl` with `+`, `-` or `0` changes the text size.
+- Closing a project's tab keeps its sessions and folders. Adding the same folder again brings them back.
 
 ### Skills and plugins (left panel)
 - **Skills:** your own, from `~/.claude/skills` and the project's `.claude/skills` and
@@ -97,7 +98,8 @@ that were running, such as a dev server.
 - A skill that comes inside a plugin is switched with its plugin. Claude has no separate switch.
 - **Add plugin folder** adds a plugin that is not installed, such as Doppelganger. Armstrong remembers the
   folder, and ticking it loads it with `--plugin-dir`.
-- Today there are 1 skill and 3 installed plugins. Above 20, a search box appears and the 20 most used show first.
+- Today there are 1 skill and 3 installed plugins. Above 20, a search box appears, the
+  most used come first, and the ones that are off and rarely used only show when you search.
 - Ticking changes nothing yet. **Save Selection** appears at the bottom of the panel, with **Undo**.
 - Saving closes that tab's PowerShell and starts a new one that resumes the same conversation with
   the new selection. If Claude is working, the button says it will restart when the reply is finished.
@@ -146,16 +148,19 @@ The previous copy is kept, and used if the file is damaged.
 {
   "version": 1,
   "window": { "x": 80, "y": 60, "width": 1672, "height": 1128, "maximized": false },
-  "panels": { "left": true, "right": false },
-  "pluginFolders": ["C:\\path\\to\\doppelganger"],
-  "activeProject": "p1",
-  "projects": [{
-    "id": "p1", "path": "C:\\Users\\zirui", "open": true,
-    "defaults": { "skills": { "fireworks-tech-graph": true }, "plugins": {} },
-    "tabs": ["<session id>"], "activeTab": "<session id>",
-    "folders": [{ "id": "f1", "name": "Research", "open": true, "sessions": ["<session id>"] }]
-  }],
-  "sessions": { "<session id>": { "title": "last known", "addons": { "skills": {}, "plugins": {} } } }
+  "screen": {
+    "panels": { "left": true, "right": false },
+    "fontSize": 13,
+    "pluginFolders": ["C:\\path\\to\\doppelganger"],
+    "activeProject": "p1",
+    "projects": [{
+      "id": "p1", "name": "zirui", "path": "C:\\Users\\zirui", "open": true,
+      "defaults": { "skills": { "fireworks-tech-graph": true }, "plugins": {}, "folders": {} },
+      "tabs": [{ "id": "t1", "sessionId": "<session id>" }], "activeTab": "t1",
+      "folders": [{ "id": "f1", "name": "Research", "open": true, "sessions": ["<session id>"] }]
+    }],
+    "sessions": { "<session id>": { "title": "last known", "started": true, "addons": { "skills": {}, "plugins": {}, "folders": {} } } }
+  }
 }
 ```
 
@@ -167,23 +172,26 @@ copied here. They stay where Claude keeps them.
 | What happens | What you see |
 |---|---|
 | `claude` is not found | A normal PowerShell tab, with a message above it |
-| A project folder was moved or deleted | Its tab stays, greyed, with **Find folder** and **Remove** |
+| A project folder was moved or deleted | Its tab stays, with **Find folder** and **Remove project** |
 | A saved conversation is gone | The tab says so and offers a new session |
 | PowerShell ends (you typed `exit`) | The tab closes, as in Windows Terminal |
-| Save Selection fails to restart | The old selection comes back, and the error shows in the tab |
+| Save Selection fails to restart | The old selection comes back, and a message says why |
 
-## 8. What I tested on this machine
+## 8. What was tested
 
-I ran real PowerShell and Claude Code 2.1.345 in a hidden Windows terminal, without sending a prompt.
+**By itself, every time** (`npm test`, then `npm run test:app`). The second one opens the real window
+off the screen, twice, with a stand-in for Claude, and uses it: tabs, titles, renaming, fast typing,
+dragging, Save Selection, the closing question, and everything coming back. It also checks that nothing
+keeps running. `test/sessions.mjs` compares our list with Claude's own SDK: no differences in 116
+folders on this computer.
 
-- Claude started inside PowerShell with an id I chose, and I could match it to its tab in 2.5 to 3.8 s.
-- Switching one skill and one plugin off removed them for that session only.
-- `Shift+Enter` makes a new line when the terminal sends `Esc` then `Enter`.
-- `/exit` left a working `PS ...>` prompt in the right folder. Closing the terminal left nothing running.
-- The SDK's list for `canvas-ide` had 10 sessions, and there are 10 files on disk.
+**By hand, with real Claude Code 2.1.345 on Windows:** a new line and Chinese letters, a real reply,
+a skill switched off in the middle of a conversation, copying by dragging, pasting, resizing, stopping a
+reply, refusing a session that is open elsewhere, removing to the Recycle Bin, and killing the program
+and opening it again.
 
-**Not tested yet:** Claude drawn by xterm.js inside Tauri, copying text out of full-screen mode, Chinese
-input, saving a selection in the middle of a real conversation, and anything at all on a Mac.
+**Not tried yet:** a real picture paste (only that the right key is sent), a Chinese input method, the
+system's folder picker, bringing the window forward, and real Claude on a Mac.
 
 ## 9. Windows and Mac
 
