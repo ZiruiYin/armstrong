@@ -1,0 +1,70 @@
+// Opens the real Armstrong with a stand-in for Claude, lets it check itself, closes it, and opens it
+// again. Nothing of yours is touched: settings and conversations go to a temporary folder.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { targetDir } from '../scripts/tauri.mjs';
+
+const win = process.platform === 'win32';
+const out = targetDir();
+const program = process.argv[2] ?? [
+  path.join(out, 'release', win ? 'armstrong.exe' : 'bundle/macos/Armstrong.app/Contents/MacOS/armstrong'),
+  path.join(out, 'debug', win ? 'armstrong.exe' : 'armstrong'),
+].find((f) => fs.existsSync(f));
+if (!program) throw new Error('Build Armstrong first: npm run build');
+
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'armstrong-check-')));
+const skill = path.join(dir, 'claude', 'skills', 'write-tests');
+fs.mkdirSync(skill, { recursive: true });
+fs.mkdirSync(path.join(dir, 'project one'));
+fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: write-tests\ndescription: Writes tests.\n---\n');
+
+const quote = (s) => `'${s}'`;
+/** Shells that work in our folder or were started for this check. */
+const strays = () => {
+  const ask = win
+    ? spawnSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*stand-in-claude*' -and $_.ProcessId -ne $PID } | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.Name }"], { encoding: 'utf8' })
+    : spawnSync('pgrep', ['-fl', 'stand-in-claude'], { encoding: 'utf8' });
+  return ask.stdout.trim().split(/\r?\n/).filter(Boolean);
+};
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+async function open() {
+  const report = path.join(dir, 'report.json');
+  fs.rmSync(report, { force: true });
+  const child = spawn(program, [], {
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      ARMSTRONG_CHECK: report,
+      ARMSTRONG_AWAY: '1',
+      WEBVIEW2_USER_DATA_FOLDER: path.join(dir, 'webview'),
+      ARMSTRONG_DATA_DIR: path.join(dir, 'data'),
+      ARMSTRONG_CLAUDE: `${quote(process.execPath)} ${quote(path.resolve('test/stand-in-claude.mjs'))}`,
+      CLAUDE_CONFIG_DIR: path.join(dir, 'claude'),
+    },
+  });
+  const ended = new Promise((resolve) => child.on('exit', resolve));
+  const late = setTimeout(() => child.kill(), 180_000);
+  await ended;
+  clearTimeout(late);
+  const result = fs.existsSync(report) ? JSON.parse(fs.readFileSync(report, 'utf8')) : { passed: [], failed: 'Armstrong closed without a report' };
+  const left = [...fs.readdirSync(path.join(dir, 'claude', 'sessions')).map((f) => Number.parseInt(f, 10)).filter(alive), ...strays()];
+  if (left.length && !result.failed) result.failed = `Still running after closing: ${left.join(', ')}`;
+  else if (!result.failed) result.passed.push('closing leaves nothing running');
+  return result;
+}
+
+let failed = false;
+for (const name of ['First time', 'Opened again']) {
+  const r = await open();
+  console.log(`\n${name}`);
+  for (const p of r.passed) console.log(`  ok    ${p}`);
+  if (r.failed) console.log(`  FAIL  ${r.failed}`);
+  failed ||= !!r.failed;
+  if (r.failed) break;
+}
+if (failed) console.log(`\nLeft for a look: ${dir}`);
+else fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+process.exit(failed ? 1 : 0);

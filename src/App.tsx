@@ -1,0 +1,190 @@
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { useEffect, useState } from 'react';
+import { AddonPanel } from './AddonPanel';
+import { Ask, Defaults } from './Dialogs';
+import * as engine from './engine';
+import { samePath, type Project } from './model';
+import { SessionsPanel, type Drag } from './SessionsPanel';
+import {
+  activeProject, activeTab, closeProject, closeTab, findFolder, forgetProject, newSession, notice, now, rename, setFontSize, showPanel, showProject, showTab, statusOfTab, stepTab, titleOf, useStore, type State,
+} from './store';
+import { Cover, TerminalView } from './TerminalView';
+import { findScreen, isMac } from './terminals';
+import { Dot, Icon, InlineEdit } from './ui';
+
+const keys = isMac ? { tab: '⌘T', close: '⌘W' } : { tab: 'Ctrl+Shift+T', close: 'Ctrl+Shift+W' };
+
+/** The same keys as the system's own terminal. Every other key belongs to Claude. */
+function shortcut(e: KeyboardEvent): (() => void) | null {
+  const project = activeProject(now());
+  const main = isMac ? e.metaKey && !e.ctrlKey && !e.altKey : e.ctrlKey && !e.altKey && !e.metaKey;
+  const key = e.key.toLowerCase();
+  if (e.ctrlKey && key === 'tab') return () => stepTab(e.shiftKey ? -1 : 1);
+  if (!main) return null;
+  if (key === 't' && e.shiftKey !== isMac) return () => project && newSession(project.id);
+  if (key === 'w' && e.shiftKey !== isMac) return () => project?.activeTab && void closeTab(project.activeTab);
+  if (key === '=' || key === '+') return () => setFontSize(now().saved.fontSize + 1);
+  if (key === '-') return () => setFontSize(now().saved.fontSize - 1);
+  if (key === '0') return () => setFontSize(13);
+  return null;
+}
+
+/** Keys that mean something to a browser, such as reload or print, and nothing to Armstrong. */
+const browserKey = (e: KeyboardEvent): boolean =>
+  /^F\d+$/.test(e.key) || ((e.ctrlKey || e.metaKey) && 'rpfgjsu'.includes(e.key.toLowerCase()));
+
+export default function App() {
+  const s = useStore();
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [configuring, setConfiguring] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const act = now().question ? null : shortcut(e);
+      const inTerminal = (e.target as Element | null)?.closest?.('.screen');
+      if (!act && (inTerminal || !browserKey(e))) return;
+      e.preventDefault();
+      if (act) e.stopPropagation();
+      act?.();
+    };
+    const noMenu = (e: Event) => !(e.target as Element).closest('input') && e.preventDefault();
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('contextmenu', noMenu);
+    const files = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type !== 'drop' || !payload.paths.length) return;
+      const screen = findScreen(activeTab(activeProject(now()))?.id);
+      screen?.term.paste(payload.paths.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(' '));
+      screen?.term.focus();
+    });
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('contextmenu', noMenu);
+      void files.then((off) => off());
+    };
+  }, []);
+
+  if (!s) return null;
+  const project = activeProject(s);
+  const tab = activeTab(project);
+  const configured = s.saved.projects.find((p) => p.id === configuring);
+
+  const add = async () => {
+    const path = await engine.pickFolder('Choose a project folder', project?.path ?? s.home);
+    if (!path) return;
+    const open = s.saved.projects.find((p) => p.open && samePath(p.path, path));
+    if (open) showProject(open.id);
+    else setAdding(path);
+  };
+
+  return (
+    <div className="app">
+      <header className="top">
+        <nav className="projects" aria-label="Projects">
+          {s.saved.projects.filter((p) => p.open).map((p) => (
+            <div key={p.id} className={p === project ? 'project-tab on' : 'project-tab'}>
+              <button className="project-name" aria-current={p === project ? 'page' : undefined} title={p.path} onClick={() => showProject(p.id)}>
+                <Icon name="folder" /> <span>{p.name}</span>
+              </button>
+              <span className="project-tools">
+                <button className="icon-btn" aria-label={`Default plugins and skills for ${p.name}`} title="Default plugins and skills" onClick={() => setConfiguring(p.id)}><Icon name="gear" /></button>
+                <button className="icon-btn" aria-label={`Close ${p.name}`} title="Close project" onClick={() => void closeProject(p.id)}><Icon name="close" size={14} /></button>
+              </span>
+            </div>
+          ))}
+          <button className="icon-btn add" aria-label="Add project" title="Add project" onClick={() => void add()}><Icon name="plus" /></button>
+        </nav>
+        <span className="version" title="Armstrong's version">v{s.version}</span>
+      </header>
+
+      {project ? (
+        <div className="work">
+          <div className="left-side">
+            <SessionTabs s={s} project={project} renaming={renaming} setRenaming={setRenaming} />
+            <div className="below">
+              <AddonPanel s={s} project={project} tab={tab} />
+              <main className="main" data-drop="main">
+                {s.missing.includes(project.path) ? (
+                  <Cover title="This folder is not there any more">
+                    <p>{project.path}</p>
+                    <div>
+                      <button className="btn light" onClick={() => void findFolder(project.id)}>Find folder</button>
+                      <button className="btn ghost" onClick={() => forgetProject(project.id)}>Remove project</button>
+                    </div>
+                  </Cover>
+                ) : tab ? (
+                  <TerminalView key={tab.id} s={s} project={project} tab={tab} />
+                ) : (
+                  <div className="nothing">
+                    <p>No session is open.</p>
+                    <div>
+                      <button className="btn light" onClick={() => newSession(project.id)}>New session</button>
+                      {!s.saved.panels.right && !!s.lists[project.id]?.length && (
+                        <button className="btn ghost" onClick={() => showPanel('right', true)}>Show all {s.lists[project.id]!.length} sessions</button>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {drag?.over === 'main' && (
+                  <div className="drop-target">{project.tabs.some((t) => t.sessionId === drag.id) ? 'Drop to switch to its tab' : 'Drop to open in a new tab'}</div>
+                )}
+              </main>
+            </div>
+          </div>
+          <SessionsPanel key={project.id} s={s} project={project} drag={drag} onDrag={setDrag} />
+        </div>
+      ) : (
+        <div className="no-project">
+          <p>Pick a folder to work in. Its Claude sessions will show up here.</p>
+          <button className="btn primary" onClick={() => void add()}>Add project</button>
+        </div>
+      )}
+
+      {drag && <div className="ghost-row" style={{ left: drag.x + 12, top: drag.y + 8 }}>{drag.title}</div>}
+      {adding && (
+        <Defaults path={adding} project={s.saved.projects.find((p) => samePath(p.path, adding))} pluginFolders={s.saved.pluginFolders} onClose={() => setAdding(null)} />
+      )}
+      {configured && <Defaults key={configured.id} path={configured.path} project={configured} pluginFolders={s.saved.pluginFolders} onClose={() => setConfiguring(null)} />}
+      {s.question && <Ask question={s.question} />}
+      {s.notice && (
+        <div className="notice" role="alert">
+          <span>{s.notice}</span>
+          <button className="icon-btn" aria-label="Close message" onClick={() => notice(null)}><Icon name="close" size={14} /></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SessionTabs({ s, project, renaming, setRenaming }: { s: State; project: Project; renaming: string | null; setRenaming: (id: string | null) => void }) {
+  return (
+    <nav className="tabs" aria-label="Open sessions">
+      {project.tabs.map((t) => {
+        const title = titleOf(s, t.sessionId);
+        const status = statusOfTab(s, t);
+        return (
+          <div
+            key={t.id}
+            className={t.id === project.activeTab ? 'tab on' : 'tab'}
+            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+            onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
+          >
+            {renaming === t.id ? (
+              <div className="tab-name">
+                <Dot status={status} />
+                <InlineEdit value={title} label="Session name" onDone={(name) => { setRenaming(null); if (name) void rename(t.sessionId, name); }} />
+              </div>
+            ) : (
+              <button className="tab-name" aria-current={t.id === project.activeTab ? 'page' : undefined} title={`${title}\nDouble-click to rename`} onClick={() => showTab(project.id, t.id)} onDoubleClick={() => setRenaming(t.id)}>
+                <Dot status={status} /> <span>{title}</span>
+              </button>
+            )}
+            <button className="icon-btn" aria-label={`Close ${title}`} title={`Close tab (${keys.close})`} onClick={() => void closeTab(t.id)}><Icon name="close" size={12} /></button>
+          </div>
+        );
+      })}
+      <button className="icon-btn add" aria-label="New session" title={`New session in ${project.name} (${keys.tab})`} onClick={() => newSession(project.id)}><Icon name="plus" /></button>
+    </nav>
+  );
+}

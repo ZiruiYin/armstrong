@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "What the screen may ask of Tauri itself. Armstrong's own commands are in main.rs.",
+  "windows": ["main"],
+  "permissions": ["core:event:default", "core:app:allow-version", "core:webview:default"]
+}

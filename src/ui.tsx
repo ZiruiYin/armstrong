@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { statusLabel, type Status } from './model';
+
+const paths = {
+  plus: 'M8 3v10M3 8h10',
+  close: 'M4 4l8 8M12 4l-8 8',
+  chevron: 'M6 4l4 4-4 4',
+  folder: 'M2 4.5h4l1.5 1.5H14v7H2z',
+  folderPlus: 'M2 4.5h4l1.5 1.5H14v7H2zM8 7.8v3.4M6.3 9.5h3.4',
+  pencil: 'M3 13l.7-2.8L11 3l2 2-7.2 7.3z',
+  gear: 'M8 5.8a2.2 2.2 0 100 4.4 2.2 2.2 0 000-4.4zM8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6L5 5M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4',
+  dots: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
+  panelLeft: 'M2 3h12v10H2zM6 3v10',
+  panelRight: 'M2 3h12v10H2zM10 3v10',
+};
+
+export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={name === 'dots' ? 2 : 1.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+
+export function Dot({ status }: { status: Status }) {
+  return <span className={`dot dot-${status}`} role="img" aria-label={statusLabel[status]} title={statusLabel[status]} />;
+}
+
+export function InlineEdit({ value, label, onDone }: { value: string; label: string; onDone: (next: string | null) => void }) {
+  const [text, setText] = useState(value);
+  const settled = useRef(false);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => ref.current?.select(), []);
+  const settle = (next: string | null) => {
+    if (settled.current) return;
+    settled.current = true;
+    onDone(next && next.trim() && next.trim() !== value ? next.trim() : null);
+  };
+  return (
+    <input
+      ref={ref}
+      className="inline-edit"
+      aria-label={label}
+      value={text}
+      autoFocus
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => settle(text)}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') settle(text);
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          settle(null);
+        }
+      }}
+    />
+  );
+}
+
+export function Modal({ title, onClose, children, size }: { title: string; onClose: () => void; children: ReactNode; size: 'small' | 'wide' }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className={`modal ${size}`}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onMouseDown={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
+    >
+      <div className="modal-body">
+        <header className="modal-head">
+          <h2>{title}</h2>
+          <button className="icon-btn" aria-label="Close" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}

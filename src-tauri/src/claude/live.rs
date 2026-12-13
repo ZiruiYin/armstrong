@@ -1,0 +1,107 @@
+//! Which sessions are running right now, what they are doing, and in which tab.
+
+use super::config_dir;
+use crate::platform;
+use crate::procs::Procs;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Live {
+    pub pid: u32,
+    pub session_id: String,
+    /// "busy", "waiting" or "idle".
+    pub status: String,
+    pub name: Option<String>,
+    /// "user" when it was typed with /rename, "auto" when Claude wrote it.
+    pub name_source: Option<String>,
+    pub name_since: Option<u64>,
+    #[serde(default)]
+    started_at: u64,
+    /// The Armstrong tab it runs in, or nothing when it runs in another terminal.
+    #[serde(default, skip_deserializing)]
+    pub tab_id: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Watcher {
+    homes: HashMap<(u32, u64), Option<String>>,
+    asked: Option<(Instant, Vec<Live>)>,
+}
+
+impl Watcher {
+    pub fn look(&mut self, shells: &HashMap<u32, String>) -> Vec<Live> {
+        let mut all = self.records(!shells.is_empty());
+        let alive = Procs::only(&all.iter().map(|l| l.pid).collect::<Vec<_>>());
+        all.retain(|l| alive.alive(l.pid));
+
+        // A program never moves to another tab, so each is looked up once.
+        self.homes.retain(|(pid, started), tab| {
+            all.iter().any(|l| l.pid == *pid && l.started_at == *started)
+                && tab.as_ref().is_none_or(|t| shells.values().any(|s| s == t))
+        });
+        let mut now = None;
+        for live in &mut all {
+            live.tab_id = self
+                .homes
+                .entry((live.pid, live.started_at))
+                .or_insert_with(|| {
+                    now.get_or_insert_with(Procs::now).root_of(live.pid, shells).cloned()
+                })
+                .clone();
+            if !matches!(live.status.as_str(), "waiting" | "idle") {
+                live.status = "busy".into(); // Claude has more words for this, such as "shell".
+            }
+        }
+        all.sort_by_key(|l| (l.started_at, l.pid));
+        all
+    }
+
+    /// Claude keeps a small file for each running session. If those ever change, ask Claude itself.
+    fn records(&mut self, tabs_open: bool) -> Vec<Live> {
+        let mut files = 0;
+        let found: Vec<Live> = fs::read_dir(config_dir().join("sessions"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|e| {
+                let text = fs::read_to_string(e.path()).ok()?;
+                files += 1;
+                serde_json::from_str(&text).ok()
+            })
+            .collect();
+        if !found.is_empty() || (files == 0 && config_dir().join("sessions").is_dir()) || !tabs_open {
+            return found;
+        }
+        if self.asked.as_ref().is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(3)) {
+            let answer = platform::run_claude(&["agents", "--json"], &std::env::temp_dir())
+                .ok()
+                .and_then(|o| serde_json::from_slice::<Vec<serde_json::Value>>(&o.stdout).ok())
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|v| serde_json::from_value(v).ok())
+                .collect();
+            self.asked = Some((Instant::now(), answer));
+        }
+        self.asked.as_ref().map(|(_, l)| l.clone()).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_both_shapes() {
+        let file = r#"{"pid":1,"sessionId":"a","cwd":"x","startedAt":5,"status":"idle","name":"N",
+            "nameSource":"auto","nameSince":7,"somethingNew":{}}"#;
+        let live: Live = serde_json::from_str(file).unwrap();
+        assert_eq!((live.status.as_str(), live.name_since), ("idle", Some(7)));
+        let answer = r#"{"pid":1,"cwd":"x","kind":"interactive","startedAt":5,"sessionId":"a","status":"busy"}"#;
+        assert_eq!(serde_json::from_str::<Live>(answer).unwrap().name, None);
+    }
+}

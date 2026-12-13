@@ -1,0 +1,132 @@
+/* The shapes, and the questions that can be answered from them alone. */
+
+export type AddonKind = 'skills' | 'plugins' | 'folders';
+
+/** Boxes ticked or unticked by hand. Anything not in here follows Claude's own settings. */
+export type Selection = Record<AddonKind, Record<string, boolean>>;
+
+export interface Addon {
+  key: string;
+  name: string;
+  about: string;
+  on: boolean;
+}
+export type Addons = Record<AddonKind, Addon[]> & { trouble: string | null };
+
+/** A conversation on disk. */
+export interface Session {
+  id: string;
+  title: string;
+  updated: number;
+}
+
+/** A Claude that is running now. `tabId` is null when it runs in another terminal. */
+export interface Live {
+  pid: number;
+  sessionId: string;
+  status: 'busy' | 'waiting' | 'idle';
+  name: string | null;
+  nameSource: string | null;
+  nameSince: number | null;
+  tabId: string | null;
+}
+
+export interface Tab {
+  id: string;
+  sessionId: string;
+  copyOf?: string;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+  open: boolean;
+  sessions: string[];
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  open: boolean;
+  defaults: Selection;
+  tabs: Tab[];
+  activeTab: string | null;
+  folders: Folder[];
+}
+
+/** What Armstrong remembers about a session. */
+export interface Known {
+  title: string;
+  /** When it was last renamed here. */
+  renamedAt?: number;
+  /** It has had messages, so there was a file. */
+  started?: boolean;
+  addons?: Selection;
+}
+
+/** Everything that comes back next time. */
+export interface Saved {
+  panels: { left: boolean; right: boolean };
+  fontSize: number;
+  activeProject: string | null;
+  pluginFolders: string[];
+  projects: Project[];
+  sessions: Record<string, Known>;
+}
+
+export type Status = 'new' | 'working' | 'waiting' | 'finished' | 'off';
+
+export const statusLabel: Record<Status, string> = {
+  new: 'Not started',
+  working: 'Working',
+  waiting: 'Waiting for your answer',
+  finished: 'Finished',
+  off: 'Not running',
+};
+
+export const uid = (): string => crypto.randomUUID();
+export const nothing = (): Selection => ({ skills: {}, plugins: {}, folders: {} });
+
+export const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+export function newProject(path: string, defaults: Selection = nothing()): Project {
+  return { id: uid(), name: folderName(path), path, open: true, defaults, tabs: [], activeTab: null, folders: [] };
+}
+
+/** The first time Armstrong opens: one project, at your home folder, with one session. */
+export function firstTime(home: string): Saved {
+  const project = newProject(home);
+  const tab = { id: uid(), sessionId: uid() };
+  project.tabs.push(tab);
+  project.activeTab = tab.id;
+  return { panels: { left: true, right: false }, fontSize: 13, activeProject: project.id, pluginFolders: [], projects: [project], sessions: {} };
+}
+
+export const samePath = (a: string, b: string): boolean => {
+  const plain = (p: string) => p.replace(/[\\/]+$/, '').replaceAll('\\', '/').toLowerCase();
+  return plain(a) === plain(b);
+};
+
+export const isOn = (addon: Addon, kind: AddonKind, ...choices: (Selection | undefined)[]): boolean => {
+  for (const c of choices) {
+    const chosen = c?.[kind][addon.key];
+    if (chosen !== undefined) return chosen;
+  }
+  return addon.on;
+};
+
+/** `over` on top of `under`. */
+export const combine = (under: Selection | undefined, over: Selection | undefined): Selection => ({
+  skills: { ...under?.skills, ...over?.skills },
+  plugins: { ...under?.plugins, ...over?.plugins },
+  folders: { ...under?.folders, ...over?.folders },
+});
+
+export function ago(time: number): string {
+  const min = Math.floor((Date.now() - time) / 60000);
+  if (min < 1) return 'now';
+  if (min < 60) return `${min}m`;
+  if (min < 60 * 24) return `${Math.floor(min / 60)}h`;
+  return `${Math.floor(min / 1440)}d`;
+}

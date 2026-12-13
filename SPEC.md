@@ -1,0 +1,208 @@
+# Armstrong: tech spec
+
+Draft 2, 2026-12-12, for version 0.1.0. Nothing is built yet. The order of work is in `PLAN.md`.
+
+## 1. What it is
+
+Armstrong is a desktop program for Windows and Mac. Type `armstrong` in any terminal and its window
+opens. Inside are your projects, each with tabs, and each tab is a real shell running the real Claude.
+The text below describes Windows; section 9 lists what is different on a Mac.
+Close it and open it again, and the same projects and tabs come back.
+
+It does not imitate Claude or PowerShell. It runs them and draws the frame around them.
+
+**Not in this version:** sessions that keep working after Armstrong closes, Linux, an
+installer for other people, and any of canvas-ide's drawing features.
+
+## 2. What was agreed
+
+| Topic | Decision |
+|---|---|
+| Window | Its own desktop window, a real `.exe`, no server and no browser |
+| New session (+) | Claude, already started inside PowerShell. Leaving Claude leaves you at `PS C:\...>` |
+| Closing | Everything stops, like PowerShell. Armstrong warns first only if Claude is working |
+| Where you type `armstrong` | Makes no difference. It always opens the same way |
+| Sessions list | The same list as `/resume`, including sessions started outside Armstrong |
+| Skills and plugins | Tick boxes, then **Save Selection** restarts that session with the change |
+| Root folder | The first time, one project opens at your home folder, `C:\Users\zirui` |
+| Plugins loaded from a folder | **Add plugin folder** gives them a tick box too (`--plugin-dir`) |
+| Save Selection while Claude works | Waits until the reply is finished, then restarts |
+| Removing a session | Its conversation file goes to the Recycle Bin |
+| Old conversations | Claude's own default: deleted after 30 days. Armstrong does not change it |
+| Windows and Mac | One program, built for both |
+| Version | 0.1.0, shown at the top right of the window |
+| Documentation | `FEATURES.md`, updated with every change |
+| Code | `app/` in the Armstrong folder, its own git history, nothing shared with canvas-ide |
+
+## 3. How it is built
+
+```
+ Armstrong (shown for Windows)
+ ┌───────────────────────────────────────────────┐
+ │ Screen (React + TypeScript)                   │  tabs, panels, dialogs: from the prototype
+ │   xterm.js draws each terminal                │  the terminal VS Code uses
+ ├──────────────── Tauri 2 ──────────────────────┤  window, and messages between the two halves
+ │ Engine (Rust)                                 │
+ │   tabs     one hidden Windows terminal each   │──► powershell.exe ──► claude.exe
+ │   claude   sessions, live status, add-ons     │──► files in ~/.claude
+ │   state    what was open last time            │──► %APPDATA%\Armstrong\state.json
+ └───────────────────────────────────────────────┘
+```
+
+| Part | Choice | Why |
+|---|---|---|
+| Program | Rust + Tauri 2 | One small `.exe`. Rust, the C++ build tools and WebView2 are already on this machine. Tauri 3 is still alpha |
+| Terminal behind the screen | `portable-pty`: ConPTY on Windows, a normal pty on Mac | It is what each system's own terminals use, so programs behave the same |
+| Terminal on the screen | `xterm.js` 6 | Colours, mouse, links and full-screen programs already work |
+| Screen | The prototype's React and CSS | The layout is already approved |
+
+**Kept from the prototype:** the layout, styles, tabs, sessions panel and add-on picker.
+**Thrown away:** the pretend Claude (`engine.ts`), the sample data (`data.ts`), the fake terminal
+(`Terminal.tsx`) and the fake folder picker. Windows' own folder picker replaces the last one.
+
+The input line stays at the bottom because Claude draws it there in its full-screen mode, which is
+your current setting (`"tui": "fullscreen"`).
+
+## 4. Behaviour
+
+### Opening
+1. `armstrong.exe` sits in `C:\Users\zirui\.local\bin`, which is already on your PATH. PowerShell
+   gets its prompt back straight away.
+2. If Armstrong is already open, its window comes to the front. There is never a second one.
+3. It gives its tabs your normal Windows environment, not the one of the PowerShell you typed in. So
+   an active conda environment or a surrounding Claude session cannot leak in.
+4. First time ever: one project, your home folder. After that: what was open last time.
+
+### Coming back
+All projects and tabs return in the same order, with the same one selected. **Only the tab you are
+looking at starts right away.** The others start when you click them, so ten tabs do not mean ten
+Claudes at once. Starting a tab resumes its conversation and sends nothing to Claude.
+
+What cannot come back: a half-finished reply, text you typed but did not send, and other commands
+that were running, such as a dev server.
+
+### Tabs
+- Dots: amber is working, blue is waiting for your answer, green is finished, hollow is not started,
+  grey is not running right now.
+- Closing a tab stops that session. It stays in the sessions list.
+- If you leave Claude, the tab stays a normal PowerShell, and the left panel offers **Start Claude**.
+- `/clear` and `/resume` typed inside Claude switch to another session. The tab follows.
+- Keys match Windows Terminal: `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` next. Every other
+  key goes to Claude. Browser keys such as F5 are switched off.
+
+### Skills and plugins (left panel)
+- **Skills:** your own, from `~/.claude/skills` and the project's `.claude/skills` and
+  `.claude/commands`. **Plugins:** the ones you installed. Built-in ones, and the document skills
+  Claude syncs from claude.ai, are hidden.
+- A skill that comes inside a plugin is switched with its plugin. Claude has no separate switch.
+- **Add plugin folder** adds a plugin that is not installed, such as Doppelganger. Armstrong remembers the
+  folder, and ticking it loads it with `--plugin-dir`.
+- Today there are 1 skill and 3 installed plugins. Above 20, a search box appears and the 20 most used show first.
+- Ticking changes nothing yet. **Save Selection** appears at the bottom of the panel, with **Undo**.
+- Saving closes that tab's PowerShell and starts a new one that resumes the same conversation with
+  the new selection. If Claude is working, the button says it will restart when the reply is finished.
+  If you have unsent text, Armstrong asks first.
+- It changes only this session. Your Claude settings files are never edited.
+- The gear on a project sets the starting ticks for **new** sessions in that project.
+
+### Sessions (right panel)
+- Drag a session into the main area, or click it, to open its tab or switch to it.
+- Folders exist only in Armstrong. Claude does not know about them.
+- **If a session is already open in another terminal, Armstrong will not open it a second time.**
+  Claude's documentation warns that messages can go missing. It offers to open a copy instead.
+- Renaming also changes the name `/resume` shows. A `/rename` inside Claude shows up in Armstrong.
+
+## 5. How it talks to Claude
+
+| Need | How | Official? |
+|---|---|---|
+| Start a new session | `claude --session-id <id> --settings <file>` | Yes |
+| Bring one back | `claude --resume <id> --settings <file>` | Yes |
+| Skills on or off | `skillOverrides` in that settings file | Yes |
+| Plugins on or off | `enabledPlugins` in that settings file | The setting is. Using it for one session is not spelled out, but it worked in my test |
+| Working, waiting or finished | Watch `~/.claude/sessions/`. Fall back to `claude agents --json` | Only the fallback |
+| List and titles | Read the start and end of each conversation file | **No** |
+| Rename | Add one `custom-title` line to the conversation file, as Claude's own SDK does | Only through the SDK |
+| Plugins from a folder | `claude --plugin-dir <folder>` | Yes |
+| Order by most used | Usage counts in `~/.claude.json` | **No** |
+
+A session with no messages has no file yet, so it cannot be resumed. Armstrong starts it again with
+the same id.
+
+**The main risk is the rows marked No.** Claude updates itself, and an update could change those
+files. So:
+- all of this code lives in one folder, `src-tauri/src/claude/`;
+- a test compares our list with Claude's own SDK, which has an option to match `/resume`. The SDK is
+  used only for that test, because shipping it would mean shipping Node too;
+- if a file cannot be read, the session still appears, with its last known title. Opening and running
+  sessions does not depend on these files.
+
+## 6. What is saved
+
+`%APPDATA%\Armstrong\state.json`, written shortly after every change, so a crash loses almost nothing.
+The previous copy is kept, and used if the file is damaged.
+
+```jsonc
+{
+  "version": 1,
+  "window": { "x": 80, "y": 60, "width": 1672, "height": 1128, "maximized": false },
+  "panels": { "left": true, "right": false },
+  "pluginFolders": ["C:\\path\\to\\doppelganger"],
+  "activeProject": "p1",
+  "projects": [{
+    "id": "p1", "path": "C:\\Users\\zirui", "open": true,
+    "defaults": { "skills": { "fireworks-tech-graph": true }, "plugins": {} },
+    "tabs": ["<session id>"], "activeTab": "<session id>",
+    "folders": [{ "id": "f1", "name": "Research", "open": true, "sessions": ["<session id>"] }]
+  }],
+  "sessions": { "<session id>": { "title": "last known", "addons": { "skills": {}, "plugins": {} } } }
+}
+```
+
+An add-on missing from a session's list follows your normal Claude settings. Conversations are never
+copied here. They stay where Claude keeps them.
+
+## 7. When things go wrong
+
+| What happens | What you see |
+|---|---|
+| `claude` is not found | A normal PowerShell tab, with a message above it |
+| A project folder was moved or deleted | Its tab stays, greyed, with **Find folder** and **Remove** |
+| A saved conversation is gone | The tab says so and offers a new session |
+| PowerShell ends (you typed `exit`) | The tab closes, as in Windows Terminal |
+| Save Selection fails to restart | The old selection comes back, and the error shows in the tab |
+
+## 8. What I tested on this machine
+
+I ran real PowerShell and Claude Code 2.1.345 in a hidden Windows terminal, without sending a prompt.
+
+- Claude started inside PowerShell with an id I chose, and I could match it to its tab in 2.5 to 3.8 s.
+- Switching one skill and one plugin off removed them for that session only.
+- `Shift+Enter` makes a new line when the terminal sends `Esc` then `Enter`.
+- `/exit` left a working `PS ...>` prompt in the right folder. Closing the terminal left nothing running.
+- The SDK's list for `canvas-ide` had 10 sessions, and there are 10 files on disk.
+
+**Not tested yet:** Claude drawn by xterm.js inside Tauri, copying text out of full-screen mode, Chinese
+input, saving a selection in the middle of a real conversation, and anything at all on a Mac.
+
+## 9. Windows and Mac
+
+Everything not listed here is the same code and behaves the same.
+
+| | Windows | Mac |
+|---|---|---|
+| Shell in a tab | PowerShell | Your login shell, normally `zsh`, so your own PATH is loaded |
+| What you install | `armstrong.exe` in `~\.local\bin` | `Armstrong.app` in Applications, and a small `armstrong` command that opens it |
+| New, close, next tab | `Ctrl+Shift+T`, `Ctrl+Shift+W`, `Ctrl+Tab` | `Cmd+T`, `Cmd+W`, `Ctrl+Tab` |
+| Copy and paste | `Ctrl+C` with text selected, `Ctrl+V` | `Cmd+C`, `Cmd+V` |
+| Paste an image | `Alt+V` | `Ctrl+V` |
+| Option key | Not applicable | Acts as Meta, which Claude's shortcuts need |
+| What draws the screen | WebView2, part of Windows | WebKit, part of macOS |
+| What was open last time | `%APPDATA%\Armstrong\` | `~/Library/Application Support/Armstrong/` |
+| Removed sessions go to | Recycle Bin | Trash |
+
+Claude keeps its settings, skills and conversations in `~/.claude` on both. Armstrong never touches your
+Claude login.
+
+The version is written once, in `package.json`. The program, the label at the top right and a test that
+checks `FEATURES.md` all read it from there.

@@ -1,0 +1,148 @@
+import * as engine from './engine';
+import type { Tab } from './model';
+import * as store from './store';
+import { findScreen } from './terminals';
+
+/* The automatic check. It runs inside the real window, on Windows and on Mac, with a stand-in for
+   Claude. `node test/app.mjs` starts it twice: the second time everything has to be back. */
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function until(what: string, fn: () => unknown, ms = 20_000): Promise<void> {
+  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) {
+    if (fn()) return;
+    // Nobody is there to answer. A question that was not expected is a mistake.
+    const q = store.now().question;
+    if (q) throw new Error(`Asked “${q.title}” while waiting for: ${what}`);
+  }
+  throw new Error(`Waited for: ${what}\nOn the screen:\n${findScreen(tab()?.id)?.text().trim()}`);
+}
+
+const project = () => store.activeProject(store.now())!;
+const tab = (): Tab | undefined => store.activeTab(project());
+const text = () => (findScreen(tab()?.id)?.text() ?? '').replace(/\s+/g, ' ');
+// Long words are cut at the edge of the terminal, so compare without spaces.
+const shows = (word: string) => text().replaceAll(' ', '').includes(word.replaceAll(' ', ''));
+const type = (line: string) => findScreen(tab()!.id)!.type(`${line}\r`);
+const status = () => store.statusOfTab(store.now(), tab()!);
+const title = () => store.titleOf(store.now(), tab()!.sessionId);
+const on = (q: string) => document.querySelector(q);
+
+async function first(folder: string, done: (what: string) => void): Promise<void> {
+  if (on('.version')?.textContent !== `v${store.now().version}`) throw new Error('No version at the top right');
+  const right = on('.version')!.getBoundingClientRect().right;
+  if (window.innerWidth - right > 4) throw new Error('The version is not at the right edge');
+  done('shows the version at the top right');
+
+  await until('a new session in the home folder', () => shows('STAND-IN ready: new') && status() === 'new');
+  done('opens at the home folder with one session');
+
+  store.addProject(`${folder}/project one`, { skills: {}, plugins: {}, folders: {} });
+  await until('a session in the new project', () => shows('STAND-IN ready: new'));
+  type('hello');
+  await until('an answer', () => shows('ANSWER to hello'));
+  await until('its title', () => title() === 'About hello' && status() === 'finished');
+  done('runs a session, lists it and shows its title');
+
+  // One letter at a time, as fast as it goes, the way typing arrives.
+  for (const c of `count ${'abcdefghij'.repeat(200)}`) findScreen(tab()!.id)!.type(c);
+  type('');
+  await until('all 2000 letters', () => shows('COUNTED 2000 in order'));
+  done('loses no letters when typing fast');
+
+  const id = tab()!.sessionId;
+  await store.rename(id, 'My name');
+  await until('the new name in the list', () => store.now().lists[project().id]?.[0]?.title === 'My name' && title() === 'My name');
+  done('renames a session');
+
+  await until('the skill and the plugin', () => store.now().addons[project().id]?.skills.length === 1 && store.now().addons[project().id]?.plugins.length === 1);
+  const addons = store.now().addons[project().id]!;
+  if (addons.plugins[0]!.name !== 'release-kit') throw new Error('Built-in plugins should be hidden');
+  store.tick(tab()!, 'skills', addons.skills[0]!, false);
+  await until('the Save Selection button', () => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Save Selection'));
+  void store.saveSelection(tab()!);
+  await until('the same conversation, with the skill off', () => shows('STAND-IN ready: resumed') && shows('"write-tests":"off"') && shows('EARLIER hello'));
+  if (Object.keys(store.now().ticks).length) throw new Error('Nothing should be left to save');
+  done('Save Selection restarts the session and keeps the conversation');
+
+  await until('Claude in the tab', () => status() === 'finished');
+  type('work 3');
+  await until('working', () => status() === 'working');
+  store.tick(tab()!, 'plugins', addons.plugins[0]!, false);
+  void store.saveSelection(tab()!);
+  if (!store.now().queued.length || shows('release-kit')) throw new Error('It should wait for the reply');
+  await until('a restart after the reply', () => shows('"release-kit@market":false') && shows('EARLIER work 3'));
+  done('Save Selection waits while Claude works');
+
+  await until('Claude in the tab', () => status() === 'finished');
+  findScreen(tab()!.id)!.type('half a thought');
+  store.tick(tab()!, 'plugins', addons.plugins[0]!, true);
+  void store.saveSelection(tab()!);
+  await until('a question about the unsent text', () => store.now().question?.title === 'You have unsent text');
+  store.now().question!.answer(false);
+  await wait(300);
+  if (!shows('half a thought') || !store.now().ticks[tab()!.id]) throw new Error('“Not yet” should leave everything as it was');
+  store.undoTicks(tab()!.id);
+  type('');
+  await until('an answer', () => shows('ANSWER to half a thought'));
+  done('asks before a restart clears unsent text, and only then');
+
+  await until('Claude in the tab', () => status() === 'finished');
+  type('ask');
+  await until('waiting for an answer', () => status() === 'waiting');
+  done('shows when Claude waits for an answer');
+  type('thanks');
+  type('/clear');
+  await until('the tab to follow /clear', () => tab()!.sessionId !== id && shows(`CLEARED ${tab()!.sessionId}`));
+  done('follows /clear to the new session');
+
+  type('/exit');
+  await until('Claude to be gone', () => !store.liveIn(store.now(), tab()!.id));
+  type('echo still-$(1+1)-here'.replace('$(1+1)', project().path.includes('\\') || /^[A-Za-z]:/.test(project().path) ? '$(1+1)' : '$((1+1))'));
+  await until('a normal prompt', () => shows('still-2-here'));
+  if (!shows('project one')) throw new Error('The prompt should be in the project folder');
+  done('leaving Claude leaves a normal prompt');
+
+  store.openSession(project().id, id);
+  await until('the old session in a new tab', () => project().tabs.length === 2 && shows('EARLIER hello') && title() === 'My name');
+  const group = store.addFolder(project().id);
+  store.moveToFolder(project().id, id, group);
+  store.showPanel('right', true);
+  await until('the folder in the panel', () => on('.folder .session-title')?.textContent === 'New folder');
+  done('opens a past session and groups it');
+
+  store.newSession(project().id);
+  await until('a third tab', () => shows('STAND-IN ready: new'));
+  type('delete me');
+  await until('its title', () => title() === 'About delete me');
+  const gone = tab()!.sessionId;
+  await store.closeTab(tab()!.id, true);
+  await until('the tab to close', () => project().tabs.length === 2);
+  if (store.now().running.some((l) => l.sessionId === gone)) await until('its program to stop', () => !store.now().running.some((l) => l.sessionId === gone));
+  done('closing a tab stops its session');
+  store.openSession(project().id, id);
+  await wait(600);
+}
+
+async function second(done: (what: string) => void): Promise<void> {
+  if (project().name !== 'project one' || project().tabs.length !== 2) throw new Error('The tabs are not back');
+  if (!store.now().saved.panels.right || project().folders[0]?.sessions.length !== 1) throw new Error('The panel or the folder is not back');
+  await until('the same conversation', () => shows('STAND-IN ready: resumed') && shows('EARLIER hello') && shows('"write-tests":"off"'));
+  if (title() !== 'My name') throw new Error(`The name is not back: ${title()}`);
+  const others = Object.keys(store.now().runs).length;
+  if (others !== 1) throw new Error(`${others} tabs started. Only the one on the screen should.`);
+  done('brings back projects, tabs, names, folders and the conversation');
+}
+
+export async function run(folder: string, isFirst: boolean): Promise<void> {
+  const passed: string[] = [];
+  let failed: string | null = null;
+  try {
+    const done = (what: string) => void passed.push(what);
+    await (isFirst ? first(folder, done) : second(done));
+  } catch (e) {
+    failed = e instanceof Error ? e.message : String(e);
+  }
+  await engine.save(store.now().saved);
+  await engine.quit(JSON.stringify({ passed, failed }));
+}
