@@ -23,7 +23,7 @@ The Mac column there says what is known about the Mac.
 - [x] Git repository in `app/`, with the window showing the approved layout and no real sessions yet
 - [x] `v0.1.0` at the top right, read from `package.json`, the one place the version is written
 - [x] One command each for run, test and build; build files kept out of OneDrive
-- [ ] Automatic build and tests on Windows and Mac
+- [x] Automatic build and tests on Windows and Mac
 
 **Done when** the window opens on Windows, and the Mac build passes.
 
@@ -79,7 +79,7 @@ This computer cannot build or run the Mac version. GitHub can lend Macs for the 
 private repository gets $12 of free time a month, about 190 Mac minutes, so Mac builds run once per
 step and not on every save.
 
-Until a person tries it on a Mac, `FEATURES.md` will say "built, not tried" in the Mac column.
+Until a person tries it on a Mac, the Mac column in `FEATURES.md` will not say "works".
 
 ## Mac installs
 
