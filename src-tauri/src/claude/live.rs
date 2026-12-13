@@ -42,8 +42,9 @@ pub struct Watcher {
 impl Watcher {
     pub fn look(&mut self, shells: &HashMap<u32, String>) -> Now {
         let mut all = self.records(!shells.is_empty());
-        let alive = Procs::only(&all.iter().map(|l| l.pid).collect::<Vec<_>>());
-        all.retain(|l| alive.alive(l.pid));
+        // A Claude that was killed leaves its file behind.
+        let procs = Procs::only(&all.iter().map(|l| l.pid).collect::<Vec<_>>());
+        all.retain(|l| procs.still_runs(l.pid, l.started_at));
 
         // A program never moves to another tab, so each is looked up once.
         self.homes.retain(|(pid, started), tab| {

@@ -32,7 +32,7 @@ fn folder_for(cwd: &str) -> Option<PathBuf> {
 }
 
 /// Where a link, or a short Windows name such as `RUNNER~1`, really leads.
-fn real(cwd: &str) -> Option<String> {
+pub fn real(cwd: &str) -> Option<String> {
     let path = fs::canonicalize(cwd).ok()?.into_os_string().into_string().ok()?;
     Some(match path.strip_prefix(r"\\?\") {
         Some(rest) => rest.strip_prefix(r"UNC\").map_or_else(|| rest.into(), |share| format!(r"\\{share}")),

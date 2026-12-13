@@ -30,6 +30,12 @@ impl Procs {
         self.0.process(Pid::from_u32(pid)).is_some()
     }
 
+    /// Whether the program that had this number at `time` still runs. Numbers are used again, so a
+    /// program that began later is somebody else. `time` is in milliseconds, or 0 when it is not known.
+    pub fn still_runs(&self, pid: u32, time: u64) -> bool {
+        self.0.process(Pid::from_u32(pid)).is_some_and(|p| time == 0 || p.start_time() * 1000 <= time)
+    }
+
     fn parent(&self, pid: u32) -> Option<u32> {
         let child = self.0.process(Pid::from_u32(pid))?;
         let parent = self.0.process(child.parent()?)?;
@@ -90,5 +96,20 @@ pub fn wait_gone(pids: &[u32], limit: Duration) {
             return;
         }
         std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::SystemTime;
+
+    #[test]
+    fn a_number_used_again_is_somebody_else() {
+        let me = std::process::id();
+        let now = SystemTime::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+        let procs = Procs::only(&[me]);
+        assert!(procs.still_runs(me, now) && procs.still_runs(me, 0));
+        assert!(!procs.still_runs(me, now - 3_600_000));
     }
 }

@@ -46,6 +46,14 @@ const strays = () => {
     : spawnSync('pgrep', ['-fl', 'stand-in-claude'], { encoding: 'utf8' });
   return ask.stdout.trim().split(/\r?\n/).filter(Boolean);
 };
+/** A note of a session that was killed, and whose process number now belongs to another program: this one. */
+function leaveOldNote() {
+  const { projects, activeProject } = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'state.json'), 'utf8')).screen;
+  const { tabs, activeTab } = projects.find((p) => p.id === activeProject);
+  const { sessionId } = tabs.find((t) => t.id === activeTab);
+  const note = { pid: process.pid, sessionId, startedAt: Math.floor(performance.timeOrigin) - 60_000, status: 'idle' };
+  fs.writeFileSync(path.join(dir, 'claude', 'sessions', `${process.pid}.json`), JSON.stringify(note));
+}
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 async function open() {
@@ -68,7 +76,7 @@ async function open() {
   await ended;
   clearTimeout(late);
   const result = fs.existsSync(report) ? JSON.parse(fs.readFileSync(report, 'utf8')) : { passed: [], failed: 'Armstrong closed without a report' };
-  const left = [...fs.readdirSync(path.join(dir, 'claude', 'sessions')).map((f) => Number.parseInt(f, 10)).filter(alive), ...strays()];
+  const left = [...fs.readdirSync(path.join(dir, 'claude', 'sessions')).map((f) => Number.parseInt(f, 10)).filter((pid) => pid !== process.pid && alive(pid)), ...strays()];
   if (!fs.existsSync(path.join(dir, 'my skills', 'tidy-up', 'SKILL.md'))) result.failed = 'The chosen skills folder lost a file';
   if (left.length && !result.failed) result.failed = `Still running after closing: ${left.join(', ')}`;
   else if (!result.failed) result.passed.push('closing leaves nothing running');
@@ -83,6 +91,7 @@ for (const name of ['First time', 'Opened again']) {
   if (r.failed) console.log(`  FAIL  ${r.failed}`);
   failed ||= !!r.failed;
   if (r.failed) break;
+  leaveOldNote();
 }
 if (failed) console.log(`\nLeft for a look: ${dir}`);
 else fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

@@ -128,7 +128,7 @@ that were running, such as a dev server.
   `--add-dir`. So Armstrong keeps a small folder for each one you choose, where that name is a link to
   yours: `%APPDATA%\Armstrong\skills\<short name>\global`. Nothing is copied.
 - Claude asks whether you trust a folder it is given. In a normal session that answer holds for that
-  session only, so every tab would ask. Given to a Claude started inside the folder, it lasts. That is the
+  session only, so every tab would ask. Given to a Claude started inside the folder, it lasts, by the folder's full path. That is the
   terminal in the dialog after **Save**. Armstrong only reads the answer; it never gives it. Without a yes,
   the folder is not used. Each folder is asked about by itself.
 - Sessions that are running keep the folder they started with. The left panel then offers
@@ -158,6 +158,9 @@ that were running, such as a dev server.
 | Rename | Add one `custom-title` line to the conversation file, as Claude's own SDK does | Only through the SDK |
 | Plugins from a folder | `claude --plugin-dir <folder>` | Yes |
 | Order by most used | Usage counts in `~/.claude.json` | **No** |
+
+A Claude that was killed leaves its file in `~/.claude/sessions/`, and its process number can go to another
+program. So a file only counts when that program was already running at the file's `startedAt`.
 
 A session with no messages has no file yet, so it cannot be resumed. Armstrong starts it again with
 the same id.

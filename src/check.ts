@@ -16,7 +16,9 @@ async function until(what: string, fn: () => unknown, ms = 20_000): Promise<void
     const q = store.now().question;
     if (q) throw new Error(`Asked “${q.title}” while waiting for: ${what}`);
   }
-  throw new Error(`Waited for: ${what}\nOn the screen:\n${findScreen(tab()?.id)?.text().trim()}`);
+  const { runs, prompts, running } = store.now();
+  const screens = [...allScreens()].map((s) => `${s.tabId}${s.tabId === tab()?.id ? ' (in front)' : ''}:\n${s.text().trim().slice(-1500)}`);
+  throw new Error(`Waited for: ${what}\n${JSON.stringify({ runs, prompts, running })}\n${screens.join('\n')}`);
 }
 
 const project = () => store.activeProject(store.now())!;

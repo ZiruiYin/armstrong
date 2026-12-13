@@ -6,6 +6,7 @@
 //! Claude asks whether you trust a folder it is given, in every session, until you have said yes once
 //! to a Claude that was started inside it. That answer is yours: Armstrong only reads it.
 
+use super::sessions::real;
 use super::{config_dir, counts_file};
 use crate::platform;
 use serde::Serialize;
@@ -60,13 +61,13 @@ pub fn look(folder: &Path) -> Result<usize, String> {
 /// How Claude gets to the skills in `folder`. None when there is nothing to do: the folder is gone for
 /// now, or Claude looks there already. `dir` is Armstrong's own folder.
 pub fn way_in(dir: &Path, folder: &Path) -> Result<Option<WayIn>, String> {
-    let Ok(real) = fs::canonicalize(folder) else { return Ok(None) };
+    let Some(target) = real(&folder.to_string_lossy()) else { return Ok(None) };
     if same(folder, &claudes_own()) {
         return Ok(None);
     }
     // One for each folder, so that trusting one says nothing about the next. The last part is what
     // Claude puts before a skill whose name is already taken: `/global:tidy-up`.
-    let path = dir.join("skills").join(short(&real.to_string_lossy())).join("global");
+    let path = dir.join("skills").join(short(&target)).join("global");
     let link = path.join(".claude").join("skills");
     if !same(&link, folder) {
         let made = fs::create_dir_all(path.join(".claude")).and_then(|()| platform::link_folder(folder, &link));
@@ -76,6 +77,8 @@ pub fn way_in(dir: &Path, folder: &Path) -> Result<Option<WayIn>, String> {
             return Err(format!("The global skills folder {} could not be used: {why}", folder.display()));
         }
     }
+    // Claude remembers your answer by the path, so it always has to get the same one.
+    let path = real(&path.to_string_lossy()).map_or(path, PathBuf::from);
     let trusted = trusts(&fs::read_to_string(counts_file()).unwrap_or_default(), &path);
     Ok(Some(WayIn { path, trusted }))
 }

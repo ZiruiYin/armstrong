@@ -18,7 +18,7 @@ Claude), **built, not tried**.
 | Comes back with the same projects, tabs and layout, also after a crash | works | checked |
 | Warns before closing if Claude is working | works | checked |
 | Version number at the top right | works | checked |
-| Gear at the top right, next to the version: Settings | works | built, not tried |
+| Gear at the top right, next to the version: Settings | works | checked |
 | Text size: Ctrl (Cmd on Mac) with +, - or 0 | works | built, not tried |
 
 ## Projects (top bar)
@@ -52,9 +52,9 @@ Claude), **built, not tried**.
 | Tick boxes for this session only | works | checked |
 | Save Selection restarts the session and keeps the conversation; Undo | works | checked |
 | It waits while Claude works, and asks first if you have unsent text | works | checked |
-| Lists your skills and plugins, and those of the project, however its path was typed | works | built, not tried |
-| A new skill or plugin shows up within a few seconds | works | built, not tried |
-| Settings: a global skills folder of your choice. Claude asks once if you trust it | works | built, not tried |
+| Lists your skills and plugins, and those of the project, however its path was typed | works | checked |
+| A new skill or plugin shows up within a few seconds | works | checked |
+| Settings: a global skills folder of your choice. Claude asks once if you trust it | works | checked |
 | Choose Folder in Settings opens the system's folder picker | built, not tried | built, not tried |
 | A plugin from a folder gets a tick box | works | built, not tried |
 | Add plugin folder opens the system's folder picker | built, not tried | built, not tried |
@@ -82,7 +82,8 @@ Claude), **built, not tried**.
 - **0.2.1** (2026-12-13): a gear at the top right, where you choose the folder for your global skills.
   Fixed: a plugin of one project was missing from the list when the project's path had been typed with
   other capitals. Fixed: new skills and plugins only showed after switching windows. Fixed: unticking a
-  skill did nothing when the name in its file is not the name of its folder.
+  skill did nothing when the name in its file is not the name of its folder. Fixed: after a crash, a
+  session could wrongly say that it was open in another terminal.
 - **0.2.0** (2026-12-13): the + for projects opens a list of your 10 most recent projects, with Choose
   Folder under it. Opening a project brings up its most recent session instead of a new one.
 - **0.1.0** (2026-12-13): first version.
