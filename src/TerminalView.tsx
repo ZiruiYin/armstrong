@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Project, Tab } from './model';
-import { closeTab, rename, startOver, startTab, titleOf, type State } from './store';
+import { closeTab, liveIn, rename, startOver, startTab, titleOf, type State } from './store';
 import { screenFor } from './terminals';
 import { Icon, InlineEdit } from './ui';
 
@@ -21,6 +21,9 @@ export function TerminalView({ s, project, tab }: { s: State; project: Project; 
     watch.observe(host.current);
     return () => watch.disconnect();
   }, [tab.id]);
+
+  const live = liveIn(s, tab.id)?.sessionId ?? null;
+  useEffect(() => screenFor(tab.id, s.saved.fontSize).bar.setSession(live), [tab.id, live]);
 
   // After the terminal is on the page, so the shell starts with the right size.
   useEffect(() => {

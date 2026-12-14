@@ -1,6 +1,7 @@
 // Stands in for Claude in tests: same files, same exits, no account and no network.
 // Typing: "work 3" is busy for 3 seconds, "ask" waits for an answer, "/clear" begins a new session,
-// "/exit" leaves, "learn name" adds a global skill, and anything else is answered.
+// "/exit" leaves, "learn name" adds a global skill, "pages 900" shows that many lines in full screen
+// and scrolls them itself until you type q, and anything else is answered.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -62,6 +63,39 @@ if (settings) console.log(`SETTINGS ${fs.readFileSync(settings, 'utf8')}`);
 if (added) console.log(`GLOBAL ${fs.readdirSync(path.join(added, '.claude', 'skills')).sort().join(' ')}`);
 if (resumed) for (const l of fs.readFileSync(file(), 'utf8').split('\n').filter(Boolean).map(JSON.parse)) if (l.type === 'user') console.log(`EARLIER ${l.message.content}`);
 
+/** Like Claude in full screen: it keeps the text, draws a part of it, and moves when it is asked. */
+function pages(all) {
+  let top = Infinity;
+  const draw = (by) => {
+    const view = process.stdout.rows - 5;
+    top = Math.max(0, Math.min(top + by, all - view));
+    const seen = Array.from({ length: view }, (_, i) => (top + i < all ? `LINE ${top + i + 1} of ${all}` : ''));
+    const lines = [...seen, '', '-----', '> ', '-----', 'hints'];
+    process.stdout.write(`\x1b[?2026h${lines.map((l, i) => `\x1b[${i + 1};1H${l}\x1b[K`).join('')}\x1b[?2026l`);
+  };
+  const hear = (data) => {
+    if (data.includes('q')) {
+      process.stdin.off('data', hear);
+      process.stdout.off('resize', again);
+      process.stdout.write('\x1b[?1006l\x1b[?1003l\x1b[?1049l');
+      rl.line = '';
+      rl.cursor = 0;
+      console.log('LEFT the pages');
+      return rl.prompt();
+    }
+    const times = (key) => String(data).split(key).length - 1;
+    const half = Math.floor((process.stdout.rows - 5) / 2);
+    if (times('\x1b[1;5H')) top = 0;
+    if (times('\x1b[1;5F')) top = Infinity;
+    draw((times(/\x1b\[<65;\d+;\d+M/) - times(/\x1b\[<64;\d+;\d+M/)) * 3 + (times('\x1b[6~') - times('\x1b[5~')) * half);
+  };
+  const again = () => draw(0);
+  process.stdout.write('\x1b[?1049h\x1b[?1003h\x1b[?1006h');
+  process.stdin.on('data', hear);
+  process.stdout.on('resize', again);
+  draw(0);
+}
+
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: '> ' });
 rl.prompt();
 report('idle'); // Only now is it listening.
@@ -87,6 +121,8 @@ rl.on('line', async (line) => {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${learned}\n---\n`);
     }
+    const long = /^pages (\d+)/.exec(text)?.[1];
+    if (long) return pages(+long);
     const letters = /^count (\w+)/.exec(text)?.[1];
     if (letters) console.log(`COUNTED ${letters.length} ${/^(abcdefghij)+$/.test(letters) ? 'in order' : 'OUT OF ORDER'}`);
     if (text === 'ask') report('waiting');

@@ -105,6 +105,14 @@ export function newProject(path: string, defaults: Selection = nothing()): Proje
   return { id: uid(), name: folderName(path), path, open: false, defaults, tabs: [], activeTab: null, folders: [] };
 }
 
+/** The same list, with one of them in another place. */
+export function moved<T extends { id: string }>(list: T[], id: string, to: number): T[] {
+  const one = list.find((x) => x.id === id);
+  if (!one) return list;
+  const rest = list.filter((x) => x !== one);
+  return [...rest.slice(0, to), one, ...rest.slice(to)];
+}
+
 /** The projects you went to last, open or not. */
 export const recentProjects = (projects: Project[], most = 10): Project[] =>
   [...projects].reverse().sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0)).slice(0, most);

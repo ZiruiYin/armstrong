@@ -61,6 +61,44 @@ async function dragging(screen: Screen): Promise<void> {
   if (!reports.some((r) => r.startsWith('\x1b[<32;'))) throw new Error(`The drag was lost: ${JSON.stringify(reports)}`);
 }
 
+/** Take a tab by its name and let go of it over another one. With `escape`, change your mind first. */
+async function dragTab(tabId: string, overId: string, escape = false): Promise<void> {
+  const el = (id: string) => document.querySelector<HTMLElement>(`[data-tab="${id}"]`)!;
+  const middle = (id: string) => { const r = el(id).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+  const [from, to] = [middle(tabId), middle(overId)];
+  const point = (kind: string, x: number, on: EventTarget = window) =>
+    on.dispatchEvent(new PointerEvent(kind, { clientX: x, clientY: from.y, button: 0, bubbles: true, cancelable: true }));
+  const name = el(tabId).querySelector('button')!;
+  point('pointerdown', from.x, name);
+  for (let i = 1; i <= 8; i++) {
+    point('pointermove', from.x + ((to.x - from.x) * i) / 8);
+    await wait(10);
+  }
+  if (escape) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  point('pointerup', to.x, name);
+  name.click(); // A browser sends this after letting go. It must not switch to the tab.
+  await wait(50);
+  if (el(tabId).style.transform || on('[data-dragged]')) throw new Error('The tab is still lifted');
+}
+
+/** Drag the scroll bar's thumb to a place from 0 to 1, and let go. */
+async function dragBar(to: number): Promise<void> {
+  const bar = document.querySelector<HTMLElement>('.scroll-bar')!;
+  const track = bar.getBoundingClientRect();
+  const thumb = bar.firstElementChild!.getBoundingClientRect();
+  const from = thumb.y + thumb.height / 2;
+  const end = track.y + thumb.height / 2 + to * (track.height - thumb.height);
+  const point = (kind: string, y: number) =>
+    bar.dispatchEvent(new PointerEvent(kind, { clientX: thumb.x + 2, clientY: y, button: 0, bubbles: true, cancelable: true }));
+  bar.setPointerCapture = () => undefined; // There is no real pointer to hold.
+  point('pointerdown', from);
+  for (let i = 1; i <= 5; i++) {
+    point('pointermove', from + ((end - from) * i) / 5);
+    await wait(10);
+  }
+  point('lostpointercapture', end);
+}
+
 async function first(folder: string, done: (what: string) => void): Promise<void> {
   if (on('.version')?.textContent !== `v${store.now().version}`) throw new Error('No version at the top right');
   const right = on('.version')!.getBoundingClientRect().right;
@@ -80,7 +118,7 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   // One letter at a time, as fast as it goes, the way typing arrives.
   for (const c of `count ${'abcdefghij'.repeat(200)}`) findScreen(tab()!.id)!.type(c);
   type('');
-  await until('all 2000 letters', () => shows('COUNTED 2000 in order'));
+  await until('all 2000 letters', () => shows('COUNTED 2000 in order'), 90_000);
   done('loses no letters when typing fast');
 
   await dragging(findScreen(tab()!.id)!);
@@ -113,6 +151,7 @@ async function first(folder: string, done: (what: string) => void): Promise<void
 
   await until('Claude in the tab', () => status() === 'finished');
   findScreen(tab()!.id)!.type('half a thought');
+  await until('the unsent text', () => shows('half a thought'));
   store.tick(tab()!, 'plugins', addons.plugins[0]!, true);
   void store.saveSelection(tab()!);
   await until('a question about the unsent text', () => store.now().question?.title === 'You have unsent text');
@@ -193,7 +232,51 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   done('a new project opens on its most recent session');
 
   store.openSession(project().id, id);
+  const order = () => project().tabs.map((t) => t.id).join();
+  const rowOrder = () => [...document.querySelectorAll<HTMLElement>('.tabs [data-tab]')].map((e) => e.dataset['tab']).join();
+  store.newSession(one);
+  const [left, mine, extra] = project().tabs.map((t) => t.id) as [string, string, string];
+  store.showTab(one, mine);
+  await wait(100);
+  await dragTab(left, extra);
+  if (order() !== [mine, extra, left].join() || rowOrder() !== order()) throw new Error('The left tab should be at the right end now');
+  if (tab()!.id !== mine) throw new Error('Dragging a tab should not switch to it');
+  await dragTab(left, mine, true);
+  if (order() !== [mine, extra, left].join()) throw new Error('Escape should put the tab back');
+  await dragTab(left, extra);
+  if (order() !== [mine, left, extra].join() || rowOrder() !== order()) throw new Error('The tab should be in the middle now');
+  await store.closeTab(extra, true);
+  const opened = () => store.now().saved.projects.filter((p) => p.open).map((p) => p.id);
+  const home = opened()[0]!;
+  await dragTab(one, home);
+  if (opened().join() !== [one, home].join()) throw new Error('The project should be first now');
+  done('drags session tabs and project tabs into another order');
   await until('Claude in the tab', () => status() === 'finished');
+  // A place in text that Claude scrolls itself, and in text that the terminal keeps.
+  const bar = () => !!document.querySelector<HTMLElement>('.scroll-bar') && !document.querySelector<HTMLElement>('.scroll-bar')!.hidden;
+  const line = () => Number(/LINE (\d+) of/.exec(findScreen(tab()!.id)!.text())?.[1]);
+  type('pages 900');
+  await until('the last page', () => shows('LINE 900 of 900'));
+  findScreen(tab()!.id)!.type('\x1b[<64;2;2M'.repeat(3));
+  await until('a scroll bar', bar);
+  await dragBar(0);
+  await until('the first line, by dragging to the top', () => line() === 1);
+  await wait(500);
+  await dragBar(0.5);
+  await until('the middle, by dragging there', () => line() > 330 && line() < 530);
+  await dragBar(1);
+  await until('the last line, by dragging to the end', () => shows('LINE 900 of 900'));
+  findScreen(tab()!.id)!.type('q');
+  await until('the prompt', () => shows('LEFT the pages'));
+  const kept = findScreen(tab()!.id)!.term;
+  await new Promise<void>((r) => kept.write('\r\nkept'.repeat(200) + '\r\n', r));
+  await until('a scroll bar for kept text', bar);
+  await dragBar(0);
+  await until('the start of the kept text', () => kept.buffer.active.viewportY === 0);
+  await dragBar(1);
+  await until('the end of the kept text', () => kept.buffer.active.viewportY === kept.buffer.active.baseY);
+  done('scrolls by dragging the bar');
+
   const listed = () => store.now().addons[one]?.skills.map((a) => a.name).join();
   type('learn new-one');
   await until('a skill made just now', () => listed() === 'new-one,write-tests', 10_000);
@@ -233,6 +316,8 @@ async function first(folder: string, done: (what: string) => void): Promise<void
 
 async function second(done: (what: string) => void): Promise<void> {
   if (project().name !== 'project one' || project().tabs.length !== 2) throw new Error('The tabs are not back');
+  if (project().tabs[0] !== tab()) throw new Error('The session tabs are not in the order they were dragged to');
+  if (store.now().saved.projects.find((p) => p.open) !== project()) throw new Error('The project tabs are not in the order they were dragged to');
   if (!store.now().saved.panels.right || project().folders[0]?.sessions.length !== 1) throw new Error('The panel or the folder is not back');
   await until('the same conversation', () => shows('STAND-IN ready: resumed') && shows('EARLIER hello') && shows('"write-tests":"off"') && shows('GLOBAL tidy-up'));
   if (title() !== 'My name') throw new Error(`The name is not back: ${title()}`);

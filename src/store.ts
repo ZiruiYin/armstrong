@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { useSyncExternalStore } from 'react';
 import * as engine from './engine';
 import {
-  combine, firstTime, folderName, newProject, nothing, samePath, uid,
+  combine, firstTime, folderName, moved, newProject, nothing, samePath, uid,
   type Addon, type AddonKind, type Addons, type Folder, type Known, type Live, type Now, type Project, type Saved, type Selection, type Session, type Status, type Tab,
 } from './model';
 import { allScreens, dropScreen, findScreen, screenFor } from './terminals';
@@ -216,6 +216,16 @@ export function newSession(projectId: string): void {
 }
 
 export const showTab = (projectId: string, tabId: string): void => changeProject(projectId, (p) => ({ ...p, activeTab: tabId }));
+
+export const moveTab = (projectId: string, tabId: string, to: number): void =>
+  changeProject(projectId, (p) => ({ ...p, tabs: moved(p.tabs, tabId, to) }));
+
+/** `to` counts the open projects only. The closed ones stay where they are in the list. */
+export const moveProject = (id: string, to: number): void =>
+  change((s) => {
+    const open = moved(s.projects.filter((p) => p.open), id, to);
+    return { ...s, projects: s.projects.map((p) => (p.open ? open.shift()! : p)) };
+  });
 
 export function openSession(projectId: string, sessionId: string): void {
   const project = now().saved.projects.find((p) => p.id === projectId);

@@ -42,6 +42,8 @@ export const tabResize = (tabId: string, size: Size) => invoke<void>('tab_resize
 export const tabClose = (tabId: string) => invoke<void>('tab_close', { tabId });
 
 /** On a Mac, Claude writes é as one letter, while a folder's own name may hold it as two. */
+/** About how many lines a conversation takes on a screen this wide. */
+export const sessionLines = (id: string, cols: number) => invoke<number>('session_lines', { id, cols });
 export const listSessions = (cwd: string) => invoke<Session[]>('list_sessions', { cwd: isMac ? cwd.normalize('NFC') : cwd });
 export const sessionExists = (id: string) => invoke<boolean>('session_exists', { id });
 export const renameSession = (id: string, title: string) => invoke<void>('rename_session', { id, title });

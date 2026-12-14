@@ -39,10 +39,10 @@ for (const [said, hoursAgo] of [['said last', 1], ['said first', 5]]) {
 }
 
 const quote = (s) => `'${s}'`;
-/** Shells that work in our folder or were started for this check. */
+/** What this check started and still runs. Found by what it runs: a number alone may be somebody else's by now. */
 const strays = () => {
   const ask = win
-    ? spawnSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*stand-in-claude*' -and $_.ProcessId -ne $PID } | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.Name }"], { encoding: 'utf8' })
+    ? spawnSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'node.exe', 'powershell.exe' -and $_.CommandLine -like '*stand-in-claude*' -and $_.ProcessId -ne $PID } | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.Name }"], { encoding: 'utf8' })
     : spawnSync('pgrep', ['-fl', 'stand-in-claude'], { encoding: 'utf8' });
   return ask.stdout.trim().split(/\r?\n/).filter(Boolean);
 };
@@ -54,7 +54,6 @@ function leaveOldNote() {
   const note = { pid: process.pid, sessionId, startedAt: Math.floor(performance.timeOrigin) - 60_000, status: 'idle' };
   fs.writeFileSync(path.join(dir, 'claude', 'sessions', `${process.pid}.json`), JSON.stringify(note));
 }
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 async function open() {
   const report = path.join(dir, 'report.json');
@@ -76,7 +75,7 @@ async function open() {
   await ended;
   clearTimeout(late);
   const result = fs.existsSync(report) ? JSON.parse(fs.readFileSync(report, 'utf8')) : { passed: [], failed: 'Armstrong closed without a report' };
-  const left = [...fs.readdirSync(path.join(dir, 'claude', 'sessions')).map((f) => Number.parseInt(f, 10)).filter((pid) => pid !== process.pid && alive(pid)), ...strays()];
+  const left = strays();
   if (!fs.existsSync(path.join(dir, 'my skills', 'tidy-up', 'SKILL.md'))) result.failed = 'The chosen skills folder lost a file';
   if (left.length && !result.failed) result.failed = `Still running after closing: ${left.join(', ')}`;
   else if (!result.failed) result.passed.push('closing leaves nothing running');

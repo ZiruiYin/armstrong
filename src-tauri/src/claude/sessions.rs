@@ -78,6 +78,56 @@ pub fn file_of(id: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// About how many lines this conversation takes on a screen of `cols` wide. Claude does not say, and
+/// folds some results and not others, so this is only a guess to begin with.
+pub fn lines_on_screen(id: &str, cols: usize) -> usize {
+    let Some(text) = file_of(id).and_then(|f| fs::read(f).ok()) else { return 0 };
+    let mut lines = 0;
+    let mut before = HashMap::new();
+    for line in String::from_utf8_lossy(&text).lines() {
+        let Ok(line) = serde_json::from_str::<Value>(line) else { continue };
+        if line["subtype"] == "compact_boundary" {
+            // Claude made it shorter. It shows the last part it kept, and what came after.
+            let kept = line["compactMetadata"]["preservedSegment"]["headUuid"].as_str();
+            lines = kept.and_then(|id| before.get(id)).map_or(0, |at| lines - at);
+            before.clear();
+        }
+        if let Some(id) = line["uuid"].as_str() {
+            before.insert(id.to_string(), lines);
+        }
+        lines += height(&line, cols);
+    }
+    lines
+}
+
+fn height(line: &Value, cols: usize) -> usize {
+    let mine = line["type"] == "user";
+    if !(mine || line["type"] == "assistant")
+        || ["isMeta", "isSidechain", "isCompactSummary"].iter().any(|k| line[k] == true)
+    {
+        return 0;
+    }
+    let width = cols.saturating_sub(4).max(10);
+    let of = |text: &str| text.trim().lines().map(|l| l.chars().count().div_ceil(width).max(1)).sum::<usize>();
+    match &line["message"]["content"] {
+        Value::String(text) => 1 + of(text),
+        Value::Array(parts) => parts
+            .iter()
+            .map(|p| match p["type"].as_str() {
+                Some("text") => 1 + p["text"].as_str().map_or(0, of),
+                // An edit is shown with the lines around it.
+                Some("tool_use") => match (p["input"]["old_string"].as_str(), p["input"]["new_string"].as_str()) {
+                    (Some(old), Some(new)) => 8 + of(old) + of(new),
+                    _ => 2,
+                },
+                Some("tool_result") => 2,
+                _ => 0,
+            })
+            .sum(),
+        _ => 0,
+    }
+}
+
 type Known = HashMap<PathBuf, (u64, u64, Option<Session>)>;
 static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
 
@@ -253,6 +303,16 @@ mod tests {
             r#"{"type":"ai-title","aiTitle":"Claude's"}"#, "\n",
         ));
         assert_eq!(title(&lines, &lines).unwrap(), "Mine");
+    }
+
+    #[test]
+    fn guesses_how_long_a_conversation_is() {
+        let tall = |line: Value| height(&line, 24);
+        assert_eq!(tall(json!({ "type": "user", "message": { "content": "hello" } })), 2);
+        let parts = json!([{ "type": "text", "text": "one\ntwo, which goes on to the next line" }, { "type": "thinking" }]);
+        assert_eq!(tall(json!({ "type": "assistant", "message": { "content": parts } })), 4);
+        assert_eq!(tall(json!({ "type": "user", "isMeta": true, "message": { "content": "hidden" } })), 0);
+        assert_eq!(tall(json!({ "type": "summary" })), 0);
     }
 
     #[test]

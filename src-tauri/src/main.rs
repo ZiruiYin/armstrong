@@ -111,6 +111,11 @@ fn tab_close(tabs: State<Tabs>, tab_id: String) {
 }
 
 #[tauri::command(async)]
+fn session_lines(id: String, cols: usize) -> usize {
+    sessions::lines_on_screen(&id, cols)
+}
+
+#[tauri::command(async)]
 fn list_sessions(cwd: String) -> Vec<sessions::Session> {
     sessions::list(&cwd)
 }
@@ -321,6 +326,7 @@ fn main() {
             tab_close,
             list_sessions,
             session_exists,
+            session_lines,
             rename_session,
             remove_session,
             list_addons,

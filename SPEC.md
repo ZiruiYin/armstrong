@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.2.2, 2026-12-13. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.2.3, 2026-12-13. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -96,12 +96,26 @@ that were running, such as a dev server.
 ### Tabs
 - Dots: amber is working, blue is waiting for your answer, green is finished, hollow is not started,
   grey is not running right now.
+- Drag a session tab or a project tab sideways to put it in another place. The others make room, Escape
+  puts it back, and dragging a tab does not switch to it.
 - Closing a tab stops that session. It stays in the sessions list.
 - If you leave Claude, the tab stays a normal PowerShell, and the left panel offers **Start Claude**.
 - `/clear` and `/resume` typed inside Claude switch to another session. The tab follows.
 - Keys match Windows Terminal: `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` next. Every other
   key goes to Claude. Browser keys such as F5 are switched off. `Ctrl` with `+`, `-` or `0` changes the text size.
 - Closing a project's tab keeps its sessions and folders. Adding the same folder again brings them back.
+
+### The scroll bar
+
+- It sits in the empty strip at the right of the terminal and hides when there is nothing to scroll.
+- In a plain terminal, and in Claude's classic look, the terminal keeps the text, so the bar is exact.
+- In Claude's full screen (`"tui": "fullscreen"`), Claude keeps the text and does the scrolling. It does
+  not say where it is or how long the conversation is. So Armstrong (`src/scrollBar.ts`):
+  - follows the lines as they move from one picture of the screen to the next;
+  - guesses the length from the conversation file, and counts it the first time you drag to the top;
+  - moves Claude with its own keys: `Ctrl+Home`, `Ctrl+End`, `PgUp`, `PgDn` and the wheel.
+- Nothing is changed in Claude or its settings. If Claude changes these keys, dragging stops working there
+  and the wheel still does.
 
 ### Skills and plugins (left panel)
 - **Skills:** your own, from `~/.claude/skills`, the folder chosen in Settings, and the project's

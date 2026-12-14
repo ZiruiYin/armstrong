@@ -5,10 +5,11 @@ import { Ask, Defaults, Settings } from './Dialogs';
 import { recentProjects, type Project } from './model';
 import { SessionsPanel, type Drag } from './SessionsPanel';
 import {
-  activeProject, activeTab, chooseFolder, closeProject, closeTab, findFolder, forgetProject, newSession, notice, now, rename, setFontSize, showPanel, showProject, showTab, statusOfTab, stepTab, titleOf, useStore, type State,
+  activeProject, activeTab, chooseFolder, closeProject, closeTab, findFolder, forgetProject, moveProject, moveTab, newSession, notice, now, rename, setFontSize, showPanel, showProject, showTab, statusOfTab, stepTab, titleOf, useStore, type State,
 } from './store';
 import { Cover, TerminalView } from './TerminalView';
 import { isMac } from './engine';
+import { useTabDrag } from './tabDrag';
 import { findScreen } from './terminals';
 import { Dot, Icon, InlineEdit, Menu } from './ui';
 
@@ -33,6 +34,8 @@ function shortcut(e: KeyboardEvent): (() => void) | null {
 const browserKey = (e: KeyboardEvent): boolean =>
   /^F\d+$/.test(e.key) || ((e.ctrlKey || e.metaKey) && 'rpfgjsu'.includes(e.key.toLowerCase()));
 
+const backToTerminal = () => findScreen(activeTab(activeProject(now()))?.id)?.term.focus();
+
 export default function App() {
   const s = useStore();
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -41,6 +44,7 @@ export default function App() {
   const [adding, setAdding] = useState<string | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  const draggable = useTabDrag(moveProject, backToTerminal);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -82,7 +86,7 @@ export default function App() {
       <header className="top">
         <nav className="projects" aria-label="Projects">
           {s.saved.projects.filter((p) => p.open).map((p) => (
-            <div key={p.id} className={p === project ? 'project-tab on' : 'project-tab'}>
+            <div key={p.id} className={p === project ? 'project-tab on' : 'project-tab'} {...draggable(p.id)}>
               <button className="project-name" aria-current={p === project ? 'page' : undefined} title={p.path} onClick={() => void showProject(p.id)}>
                 <Icon name="folder" /> <span>{p.name}</span>
               </button>
@@ -169,6 +173,7 @@ export default function App() {
 }
 
 function SessionTabs({ s, project, renaming, setRenaming }: { s: State; project: Project; renaming: string | null; setRenaming: (id: string | null) => void }) {
+  const draggable = useTabDrag((id, to) => moveTab(project.id, id, to), backToTerminal);
   return (
     <nav className="tabs" aria-label="Open sessions">
       {project.tabs.map((t) => {
@@ -178,6 +183,7 @@ function SessionTabs({ s, project, renaming, setRenaming }: { s: State; project:
           <div
             key={t.id}
             className={t.id === project.activeTab ? 'tab on' : 'tab'}
+            {...draggable(t.id)}
             onMouseDown={(e) => e.button === 1 && e.preventDefault()}
             onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
           >

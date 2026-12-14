@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.2.2.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
+**Version 0.2.3.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
 there with real Claude yet.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -26,6 +26,7 @@ Claude), **built, not tried**.
 | Feature | Windows | Mac |
 |---|---|---|
 | A tab for each project folder | works | checked |
+| Drag a project tab to another place in the row; the order comes back next time | works | built, not tried |
 | + lists your 10 most recent projects. Picking one brings it back with its settings, folders and tabs | works | checked |
 | Choose Folder, under that list, opens File Explorer's (or Finder's) folder window | built, not tried | built, not tried |
 | Opening a project brings up its most recent session; a new one only if it has none | works | checked |
@@ -38,9 +39,11 @@ Claude), **built, not tried**.
 |---|---|---|
 | Each tab is a real shell running the real Claude | works | checked |
 | Dots: amber working, blue waiting for you, green finished, hollow not started, grey not running | works | checked |
+| Drag a tab to another place in the row; the order comes back next time | works | built, not tried |
 | Rename from the tab or the title | works | checked |
 | Leaving Claude leaves a normal prompt; Start Claude brings it back | works | checked |
 | Shift+Enter makes a new line | works | built, not tried |
+| Drag the bar at the right to scroll, or click beside it to jump there. In a long Claude session the middle is close, not exact; the top and the end are exact | works | built, not tried |
 | Drag over text in Claude to copy it; pasting several lines does not send them | works | built, not tried |
 | Pasting a picture | built, not tried | built, not tried |
 | Typing Chinese with an input method | built, not tried | built, not tried |
@@ -79,6 +82,8 @@ Claude), **built, not tried**.
 
 ## Changes
 
+- **0.2.3** (2026-12-13): drag session tabs and project tabs into the order you want. A scroll
+  bar at the right of the terminal that you can drag, also while Claude uses the full screen.
 - **0.2.2** (2026-12-13): a new icon, an astronaut's helmet with your prompt in the gold glass. The bars
   around the terminal are 30% thinner: projects, session tabs, title, and the collapsed panels.
 - **0.2.1** (2026-12-13): a gear at the top right, where you choose the folder for your global skills.

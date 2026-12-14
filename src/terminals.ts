@@ -6,6 +6,7 @@ import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import * as engine from './engine';
 import { isMac } from './engine';
+import { ScrollBar } from './scrollBar';
 
 /* One terminal per tab. They live outside React, so switching tabs never disturbs what is in them. */
 
@@ -34,6 +35,7 @@ export function stillUnsent(before: number, data: string): number {
 export class Screen {
   readonly el = document.createElement('div');
   readonly term: Terminal;
+  readonly bar: ScrollBar;
   private readonly fit = new FitAddon();
   private run = 0;
   /** There is a shell to send to. Windows asks the terminal a question before `run` is known. */
@@ -68,6 +70,8 @@ export class Screen {
       writeText: (_: ClipboardSelectionType, text: string) => navigator.clipboard.writeText(text),
     }));
     this.keepDragging();
+    this.bar = new ScrollBar(this.term, (data) => this.send(data), engine.sessionLines);
+    this.el.append(this.bar.el);
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
     this.term.onData((data) => this.send(data));
     this.term.onBinary((data) => this.send(data));
@@ -139,6 +143,7 @@ export class Screen {
   private send(data: string): void {
     if (!this.open) return;
     this.unsent = stillUnsent(this.unsent, data);
+    this.bar.sent(data);
     this.toSend += data;
     if (!this.sending) void this.flush();
   }
@@ -216,6 +221,7 @@ export class Screen {
   }
 
   dispose(): void {
+    this.bar.dispose();
     this.term.dispose();
     this.el.remove();
   }
