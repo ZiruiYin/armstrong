@@ -1,7 +1,7 @@
 // Stands in for Claude in tests: same files, same exits, no account and no network.
 // Typing: "work 3" is busy for 3 seconds, "ask" waits for an answer, "/clear" begins a new session,
 // "/exit" leaves, "learn name" adds a global skill, "pages 900" shows that many lines in full screen
-// and scrolls them itself until you type q, and anything else is answered.
+// and scrolls them itself until you type q ("pages 900 slow 500" takes 500 ms to answer), and anything else is answered.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -64,7 +64,7 @@ if (added) console.log(`GLOBAL ${fs.readdirSync(path.join(added, '.claude', 'ski
 if (resumed) for (const l of fs.readFileSync(file(), 'utf8').split('\n').filter(Boolean).map(JSON.parse)) if (l.type === 'user') console.log(`EARLIER ${l.message.content}`);
 
 /** Like Claude in full screen: it keeps the text, draws a part of it, and moves when it is asked. */
-function pages(all) {
+function pages(all, slow) {
   let top = Infinity;
   const draw = (by) => {
     const view = process.stdout.rows - 5;
@@ -73,7 +73,8 @@ function pages(all) {
     const lines = [...seen, '', '-----', '> ', '-----', 'hints'];
     process.stdout.write(`\x1b[?2026h${lines.map((l, i) => `\x1b[${i + 1};1H${l}\x1b[K`).join('')}\x1b[?2026l`);
   };
-  const hear = (data) => {
+  const hear = (data) => (slow ? setTimeout(answer, slow, data) : answer(data));
+  const answer = (data) => {
     if (data.includes('q')) {
       process.stdin.off('data', hear);
       process.stdout.off('resize', again);
@@ -113,6 +114,8 @@ rl.on('line', async (line) => {
     if (seconds) {
       report('busy');
       await new Promise((r) => setTimeout(r, seconds * 1000));
+      fs.writeFileSync(record, ''); // Read in the middle of writing, it is empty.
+      await new Promise((r) => setTimeout(r, 1500));
       report('idle');
     }
     const learned = /^learn ([\w-]+)/.exec(text)?.[1];
@@ -121,8 +124,8 @@ rl.on('line', async (line) => {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${learned}\n---\n`);
     }
-    const long = /^pages (\d+)/.exec(text)?.[1];
-    if (long) return pages(+long);
+    const long = /^pages (\d+)(?: slow (\d+))?/.exec(text);
+    if (long) return pages(+long[1], +(long[2] ?? 0));
     const letters = /^count (\w+)/.exec(text)?.[1];
     if (letters) console.log(`COUNTED ${letters.length} ${/^(abcdefghij)+$/.test(letters) ? 'in order' : 'OUT OF ORDER'}`);
     if (text === 'ask') report('waiting');

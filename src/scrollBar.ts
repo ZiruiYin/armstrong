@@ -14,10 +14,18 @@ const TO_END = '\x1b[1;5F';
 
 /** Claude's own lines below the conversation: what you type, and the hints under it. */
 const BELOW = 6;
-/** No line moved this long after asking: it is at the end. */
-const STILL = 400;
+/** No line moved for this long after asking: it is at the end. Longer when Claude is slow to answer. */
+const STILL = 350;
+const MOST_STILL = 2500;
 /** A line that moves later than this after asking moved by itself. */
 const ANSWERED = 1500;
+/** Quiet for this long is an end even when there should be more text. */
+const SURELY = 3000;
+/** An answer later than this is not one. */
+const LOST = 6000;
+
+/** What happened to the last thing that was asked for. */
+type Answer = 'waiting' | 'moved' | 'quiet';
 const SMALLEST = 28;
 
 const count = (text: string, part: string | RegExp): number => text.split(part).length - 1;
@@ -47,6 +55,9 @@ export function movedBy(before: string[], after: string[]): number | null {
   return full > 4 && moved > full * 0.6 ? null : 0;
 }
 
+/** Nothing to compare with: a screen that is still being drawn for the first time. */
+const blank = (picture: string[]): boolean => picture.filter((line) => line.trim()).length < 5;
+
 export class ScrollBar {
   readonly el = document.createElement('div');
   private readonly thumb = document.createElement('div');
@@ -56,18 +67,28 @@ export class ScrollBar {
   /** Lines above the ones you see, and in all. */
   private above = 0;
   private total = 0;
-  /** How much longer the conversation is on the screen than its file suggests. */
-  private scale = 1;
   private guess = 0;
-  private known = false;
+  /** The real length, once it was counted, and what the guess was then. */
+  private learned: { total: number; guess: number } | null = null;
   /** Every move since this end was counted, so reaching the other one gives the real length. */
   private seen: 'start' | 'end' | null = null;
-  private asked = { at: -Infinity, lines: 0, moved: false, down: false, wheel: false };
+  /** Some of those moves came from a fast wheel, and their length was guessed. */
+  private rough = false;
+  /** What was asked for last. `since` is the first time that had no answer yet, `jump` is straight to an end. */
+  private asked = { at: -Infinity, since: -Infinity, lines: 0, answer: 'moved' as Answer, down: false, wheel: false, jump: false };
+  /** How long Claude takes to answer, in milliseconds. Careful until it has answered a few times. */
+  private pace = 250;
+  /** How things were before the quiet was taken for an end, in case it moves after all. */
+  private before: { down: boolean; lines: number; above: number; total: number; learned: ScrollBar['learned']; seen: 'start' | 'end' | null } | null = null;
   private still: ReturnType<typeof setTimeout> | undefined;
   /** Where you drag it to, from 0 to 1. */
   private goal: number | null = null;
   private held = false;
   private going = false;
+  private counting = false;
+  private movedAt = -Infinity;
+  /** How far the last move was, if that was not seen but only asked for. */
+  private unseen = 0;
   private changed: (() => void) | null = null;
 
   constructor(
@@ -101,8 +122,7 @@ export class ScrollBar {
   setSession(id: string | null): void {
     if (id === this.session) return;
     this.session = id;
-    this.scale = 1;
-    this.known = false;
+    this.learned = null;
     this.restart();
   }
 
@@ -122,11 +142,17 @@ export class ScrollBar {
     this.above = 0;
     this.total = this.view;
     this.seen = 'end';
+    this.rough = false;
+    this.before = null;
     void this.measure();
     this.paint();
   }
 
-  /** Ask for the length again. You stay as far from the end as you are. */
+  private get patience(): number {
+    return Math.max(STILL, Math.min(this.pace * 4, MOST_STILL));
+  }
+
+  /** Ask for the length again. You stay as far from the end as you are, or at the top. */
   private async measure(): Promise<void> {
     const session = this.session;
     if (!session || this.term.buffer.active.type !== 'alternate') return;
@@ -134,8 +160,12 @@ export class ScrollBar {
     if (session !== this.session || !guess || this.held) return;
     const below = this.room - this.above;
     this.guess = guess;
-    this.total = Math.max(Math.round(guess * this.scale), this.view + below);
-    this.above = this.room - below;
+    // Shorter than it was: Claude made a summary, and what was counted is gone.
+    if (this.learned && guess < this.learned.guess) this.learned = null;
+    const l = this.learned;
+    const length = l ? l.total + (guess - l.guess) * Math.max(0.5, Math.min(l.total / l.guess, 3)) : guess;
+    this.total = Math.max(Math.round(length), this.view + below);
+    this.above = this.above === 0 && below > 0 ? 0 : this.room - below;
     this.paint();
   }
 
@@ -149,16 +179,71 @@ export class ScrollBar {
     const end = data.includes(TO_END);
     if (!up && !down && !start && !end) return;
     if (up && this.above >= this.room && !this.held) void this.measure();
-    const fresh = performance.now() - this.asked.at > STILL;
-    this.asked = { at: performance.now(), lines: (fresh ? 0 : this.asked.lines) + down - up, moved: false, down: end || down > up, wheel: (fresh || this.asked.wheel) && /\x1b\[<6[45];/.test(data) };
+    const at = performance.now();
+    // Nothing is on its way any more, so counting starts again.
+    const fresh = !this.coming;
+    const jump = start || end;
+    const wheel = /\x1b\[<6[45];/.test(data);
+    // How far the wheel goes is only a guess, so nothing of it is kept after a turn or for something else.
+    const old = fresh || (this.asked.wheel && (!wheel || this.asked.lines * (down - up) < 0)) ? 0 : this.asked.lines;
+    this.asked = {
+      at,
+      since: this.waiting && !this.asked.jump ? this.asked.since : at,
+      lines: old + down - up,
+      answer: 'waiting',
+      down: end || down > up,
+      wheel: (fresh || this.asked.wheel) && wheel,
+      jump,
+    };
+    if (!jump && this.before?.down !== this.asked.down) this.before = null;
     clearTimeout(this.still);
-    if (start || end) {
+    if (jump) {
       this.seen = null;
       this.reach(end);
       this.asked.lines = 0;
       return;
     }
-    this.still = setTimeout(() => !this.asked.moved && this.reach(this.asked.down), STILL - 50);
+    // There should be enough text for this, so quiet means a slow Claude rather than an end.
+    const to = this.above + this.asked.lines;
+    const more = to > 0 && to < this.room;
+    this.still = setTimeout(() => this.quiet(), more ? SURELY : this.counting ? this.patience * 2 : this.patience);
+  }
+
+  /** Something was asked for, and may still be on its way. */
+  private get waiting(): boolean {
+    return this.asked.answer === 'waiting' && performance.now() - this.asked.at < LOST;
+  }
+
+  /** That, or the rest of it: a slow Claude answers in two steps. */
+  private get coming(): boolean {
+    return this.waiting || (this.asked.answer === 'moved' && performance.now() - this.movedAt < this.patience);
+  }
+
+  /** Nothing moved, so it is at an end. */
+  private quiet(): void {
+    if (this.asked.answer !== 'waiting') return;
+    const { above, total, learned, seen } = this;
+    const { down, lines } = this.asked;
+    // The last step was cut short somewhere, so half of it is the best guess.
+    if (this.counting && down) this.above -= Math.round(this.unseen / 2);
+    else if (this.counting) this.total = Math.max(this.view, this.total - Math.round(this.unseen / 2));
+    this.reach(down);
+    this.before = { down, lines, above, total, learned, seen };
+    this.asked.answer = 'quiet';
+    this.asked.lines = 0;
+    this.changed?.();
+  }
+
+  /** It moved on after it seemed to be at an end: Claude was only slow. */
+  private takeBack(): void {
+    const { lines, above, total, learned, seen } = this.before!;
+    this.before = null;
+    this.learned = learned;
+    this.total = Math.max(total, this.view);
+    if (this.asked.jump) return void (this.above = this.asked.down ? this.room : 0);
+    this.above = above;
+    this.seen = seen;
+    this.asked.lines += lines;
   }
 
   private get page(): number {
@@ -167,48 +252,64 @@ export class ScrollBar {
 
   /** It is at the start or the end now, whatever was counted. */
   private reach(end: boolean): void {
+    // Quiet alone is no proof of an end. Having seen the way there, or counted it, is.
+    const way = end ? this.above : this.room - this.above;
+    const sure = this.counting || (!this.rough && way > this.view * 2);
     if (end) {
-      if (this.seen === 'start') this.learn(this.above + this.view);
+      if (sure && this.seen === 'start') this.learn(this.above + this.view);
       this.above = this.room;
     } else {
-      if (this.seen === 'end') this.learn(this.total - this.above);
+      if (sure && this.seen === 'end') this.learn(this.total - this.above);
       this.above = 0;
     }
     this.seen = end ? 'end' : 'start';
+    this.rough = false;
     this.paint();
   }
 
   private learn(total: number): void {
-    this.known = true;
     this.total = Math.max(total, this.view);
-    if (this.guess) this.scale = this.total / this.guess;
+    this.learned = { total: this.total, guess: Math.max(1, this.guess) };
   }
 
   private look(): void {
     if (!this.follows) return this.paint();
     const b = this.term.buffer.active;
     const picture = Array.from({ length: this.term.rows }, (_, i) => b.getLine(b.baseY + i)?.translateToString(true) ?? '');
-    const by = this.picture.length ? movedBy(this.picture, picture) : 0;
+    // Asked to move before the first picture: it shows the text after the move.
+    const by = !blank(this.picture) ? movedBy(this.picture, picture) : this.waiting && !blank(picture) ? this.asked.lines : 0;
     this.picture = picture;
     if (by === 0) return;
-    if (performance.now() - this.asked.at < ANSWERED) {
+    const now = performance.now();
+    if (now - this.asked.at < (this.asked.answer === 'moved' ? ANSWERED : LOST)) {
+      this.movedAt = now;
+      if (this.asked.answer !== 'moved') this.pace = Math.max(now - this.asked.since, (this.pace + now - this.asked.since) / 2);
+      if (this.before && this.before.down === (by === null ? this.asked.down : by > 0)) this.takeBack();
+      if (this.asked.jump) {
+        this.asked.answer = 'moved';
+        this.paint();
+        this.changed?.();
+        return;
+      }
       // The wheel goes faster the more you turn it. With nothing left of the last picture, it was a whole one at least.
       const unseen = this.asked.wheel ? Math.max(Math.abs(this.asked.lines), this.view) * (this.asked.down ? 1 : -1) : this.asked.lines;
       const lines = by ?? Math.round(unseen);
-      const counted = by !== null || !this.asked.wheel;
-      if (!counted) this.seen = null;
-      this.asked.moved = true;
-      this.asked.lines = this.asked.lines > 0 ? Math.max(0, this.asked.lines - lines) : Math.min(0, this.asked.lines - lines);
+      if (by !== null || lines) this.unseen = by === null ? Math.abs(lines) : 0;
+      if (by === null && this.asked.wheel) this.rough = true;
+      this.asked.answer = 'moved';
+      if (this.asked.lines * lines > 0) this.asked.lines = Math.abs(lines) < Math.abs(this.asked.lines) ? this.asked.lines - lines : 0;
       this.above += lines;
-      // More than there should be: the guess was too short.
-      if (counted && this.above < 0) this.total -= this.above;
-      if (counted && this.above > this.room) this.total += this.above - this.room;
+      // More than there should be: the guess was too short. A fast wheel does not outdo what was counted.
+      const longer = !this.learned || !this.rough;
+      if (longer && this.above < 0) this.total -= this.above;
+      if (longer && this.above > this.room) this.total += this.above - this.room;
       this.above = within(this.above, this.room);
     } else if (by === null || this.room - this.above < this.view) {
       // New text came in, and Claude stays at the end of it.
       if (by !== null && by > 0) this.total += by;
       this.above = this.room;
       this.seen = 'end';
+      this.rough = false;
     } else {
       this.above = within(this.above + by, this.room);
     }
@@ -244,8 +345,14 @@ export class ScrollBar {
     const on = e.clientY >= thumb.top && e.clientY <= thumb.bottom;
     const grip = on ? e.clientY - thumb.top : thumb.height / 2;
     const to = (y: number) => {
-      this.goal = Math.max(0, Math.min((y - grip - track.top) / free, 1));
+      const at = y - grip - track.top;
+      this.goal = at < 2 ? 0 : at > free - 2 ? 1 : at / free; // Almost at an end is the end.
       this.paint();
+      // Where a jump went is known, so there is nothing to wait for. Dragged away after a quiet while, the
+      // end it was counting towards is known too.
+      const away = this.goal > 0 && this.goal < 1;
+      if (away && this.counting && this.waiting && performance.now() - this.asked.at > this.patience) this.quiet();
+      if (this.asked.jump) this.changed?.();
       void this.go();
     };
     const move = (m: PointerEvent) => to(m.clientY);
@@ -265,6 +372,17 @@ export class ScrollBar {
     if (!on) to(e.clientY);
   }
 
+  /**
+   * How many pages to ask for at once. Claude has not measured the text it never showed, and lands in the
+   * wrong place when the first jump is far. So until the length is known it goes in steps, longer ones the
+   * further it is from the end it started at.
+   */
+  private get step(): number {
+    if (this.learned) return 400;
+    const behind = this.seen === 'start' ? this.above : this.room - this.above;
+    return Math.max(4, Math.round(behind / this.page / 8));
+  }
+
   /** Bring the text to where the bar is. */
   private async go(): Promise<void> {
     if (!this.follows) {
@@ -278,12 +396,13 @@ export class ScrollBar {
       const goal: number = this.goal;
       if (goal !== last) tries = 0;
       last = goal;
-      if (goal <= 0 && !this.known && this.seen === 'end') {
-        // The first time to the top: in pages, to count them. More at a time when it turns out to be far.
-        const pages = Math.max(4, Math.round((this.room - this.above) / this.page / 8));
-        this.send(PAGE_UP.repeat(pages));
+      if (!this.learned && ((goal <= 0 && this.seen === 'end') || (goal >= 1 && this.seen === 'start'))) {
+        // The first time from one end to the other: in pages, to count them.
+        this.counting = true;
+        this.send((goal <= 0 ? PAGE_UP : PAGE_DOWN).repeat(this.step));
         await this.next();
-        if (this.asked.moved) tries = 0;
+        this.counting = false;
+        if (this.asked.answer === 'moved') tries = 0;
         continue;
       }
       if (goal <= 0 || goal >= 1) {
@@ -293,18 +412,19 @@ export class ScrollBar {
         continue;
       }
       // What was asked for and has not been drawn yet counts as done.
-      const coming = performance.now() - this.asked.at < ANSWERED ? this.asked.lines : 0;
+      const coming = this.coming && !(this.asked.wheel && this.asked.answer === 'moved') ? this.asked.lines : 0;
       const lines = Math.round(goal * this.room - this.above - coming);
       const pages = Math.trunc(Math.abs(lines) / this.page);
       if (Math.abs(lines) < 3) {
         break;
       } else if (pages) {
-        this.send((lines < 0 ? PAGE_UP : PAGE_DOWN).repeat(Math.min(pages, 400)));
+        this.send((lines < 0 ? PAGE_UP : PAGE_DOWN).repeat(Math.min(pages, this.step)));
       } else {
         // Claude speeds up when many come together, so a few at a time.
         this.send((lines < 0 ? WHEEL_UP : WHEEL_DOWN).repeat(Math.min(3, Math.ceil(Math.abs(lines) / 3))));
       }
       await this.next();
+      if (pages && this.asked.answer === 'moved') tries = 0;
     }
     this.going = false;
     if (!this.held) this.goal = null;
@@ -319,10 +439,16 @@ export class ScrollBar {
         this.changed = null;
         resolve();
       };
-      const late = setTimeout(done, STILL);
+      const late = setTimeout(done, this.counting ? this.patience * 2 + 50 : this.patience + 50);
       // It often moves in two steps, one picture apart.
       this.changed = () => { this.changed = null; setTimeout(done, 20); };
     });
+  }
+
+  /** What it believes, for the check to print when something is wrong. */
+  belief(): string {
+    const { above, total, view, guess, learned, seen, rough, pace, asked, going, counting, goal } = this;
+    return JSON.stringify({ above, total, view, guess, learned, seen, rough, pace, asked, going, counting, goal });
   }
 
   dispose(): void {

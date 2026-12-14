@@ -18,7 +18,7 @@ async function until(what: string, fn: () => unknown, ms = 20_000): Promise<void
   }
   const { runs, prompts, running } = store.now();
   const screens = [...allScreens()].map((s) => `${s.tabId}${s.tabId === tab()?.id ? ' (in front)' : ''}:\n${s.text().trim().slice(-1500)}`);
-  throw new Error(`Waited for: ${what}\n${JSON.stringify({ runs, prompts, running })}\n${screens.join('\n')}`);
+  throw new Error(`Waited for: ${what}\nScroll bar: ${findScreen(tab()?.id)?.bar.belief()}\n${JSON.stringify({ runs, prompts, running })}\n${screens.join('\n')}`);
 }
 
 const project = () => store.activeProject(store.now())!;
@@ -251,6 +251,29 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   await dragTab(one, home);
   if (opened().join() !== [one, home].join()) throw new Error('The project should be first now');
   done('drags session tabs and project tabs into another order');
+
+  // Held for a moment, Ctrl (Command on a Mac) numbers the projects, and a number goes there.
+  const main = engine.isMac ? 'Meta' : 'Control';
+  const keyIs = (kind: string, key: string, held: boolean) => (document.activeElement ?? window).dispatchEvent(
+    new KeyboardEvent(kind, { key, ctrlKey: held && !engine.isMac, metaKey: held && engine.isMac, bubbles: true, cancelable: true }));
+  const numbers = () => [...document.querySelectorAll('.project-tab kbd')].map((k) => k.textContent).join();
+  keyIs('keydown', main, true);
+  keyIs('keydown', 'x', true);
+  await wait(300);
+  if (numbers()) throw new Error('Another key with it should not show the numbers');
+  keyIs('keyup', main, false);
+  keyIs('keydown', main, true);
+  await until('a number on each project', () => numbers() === '1,2');
+  keyIs('keydown', '2', true);
+  await until('the second project', () => project().id === home && numbers() === '1,2');
+  keyIs('keydown', '9', true);
+  await wait(50);
+  if (project().id !== home) throw new Error('There is no ninth project to go to');
+  keyIs('keydown', '1', true);
+  await until('the first project', () => project().id === one);
+  keyIs('keyup', main, false);
+  await until('the folders again', () => !numbers());
+  done('numbers the projects while Ctrl is held, and goes to one by its number');
   await until('Claude in the tab', () => status() === 'finished');
   // A place in text that Claude scrolls itself, and in text that the terminal keeps.
   const bar = () => !!document.querySelector<HTMLElement>('.scroll-bar') && !document.querySelector<HTMLElement>('.scroll-bar')!.hidden;
@@ -268,6 +291,19 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   await until('the last line, by dragging to the end', () => shows('LINE 900 of 900'));
   findScreen(tab()!.id)!.type('q');
   await until('the prompt', () => shows('LEFT the pages'));
+  // The same when Claude is busy and takes long to answer. Quiet is not the end then.
+  type('pages 900 slow 500');
+  await until('the last page again', () => shows('LINE 900 of 900'));
+  findScreen(tab()!.id)!.type('\x1b[<64;2;2M'.repeat(3));
+  await until('a scroll bar again', bar);
+  await dragBar(0);
+  await until('the first line of a slow one', () => line() === 1);
+  await dragBar(0.5);
+  await until('the middle of a slow one', () => line() > 330 && line() < 530);
+  await wait(1500);
+  if (line() < 330 || line() > 530) throw new Error(`It should stay in the middle, and is at line ${line()}`);
+  findScreen(tab()!.id)!.type('q');
+  await until('the prompt again', () => !shows('LINE 450'));
   const kept = findScreen(tab()!.id)!.term;
   await new Promise<void>((r) => kept.write('\r\nkept'.repeat(200) + '\r\n', r));
   await until('a scroll bar for kept text', bar);

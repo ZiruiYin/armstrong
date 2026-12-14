@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.2.3.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
+**Version 0.2.4.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
 there with real Claude yet.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -26,6 +26,7 @@ Claude), **built, not tried**.
 | Feature | Windows | Mac |
 |---|---|---|
 | A tab for each project folder | works | checked |
+| Hold Ctrl (Cmd on a Mac) to number the projects from left to right, and press 1 to 9 to go to one | works | built, not tried |
 | Drag a project tab to another place in the row; the order comes back next time | works | built, not tried |
 | + lists your 10 most recent projects. Picking one brings it back with its settings, folders and tabs | works | checked |
 | Choose Folder, under that list, opens File Explorer's (or Finder's) folder window | built, not tried | built, not tried |
@@ -82,6 +83,9 @@ Claude), **built, not tried**.
 
 ## Changes
 
+- **0.2.4** (2026-12-14): hold Ctrl to see a number on each project, and press the number to go there.
+  The scroll bar keeps its place better when Claude is slow to answer. Save Selection while Claude
+  works now always restarts the session afterwards; now and then it did not.
 - **0.2.3** (2026-12-13): drag session tabs and project tabs into the order you want. A scroll
   bar at the right of the terminal that you can drag, also while Claude uses the full screen.
 - **0.2.2** (2026-12-13): a new icon, an astronaut's helmet with your prompt in the gold glass. The bars

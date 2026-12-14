@@ -75,6 +75,8 @@ svg { flex: none; }
 .project-tab.on { background: var(--base); color: var(--ink); font-weight: 600; }
 .project-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: inherit; }
 .project-name span, .tab-name span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* As wide as the folder it stands in for, so nothing moves. */
+.project-name kbd { flex: none; width: 16px; height: 16px; border-radius: 4px; background: var(--ink); color: var(--base); font: 700 11px/16px var(--ui); text-align: center; }
 .project-tools { display: flex; align-items: center; width: 0; overflow: hidden; }
 .project-tab:hover .project-tools, .project-tab:focus-within .project-tools { width: 56px; }
 .top > .icon-btn { align-self: center; }

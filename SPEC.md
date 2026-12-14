@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.2.3, 2026-12-13. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.2.4, 2026-12-13. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -91,6 +91,9 @@ that were running, such as a dev server.
 - When a project opens, its most recent session comes up, also one that was made outside Armstrong.
   A folder without sessions gets a new one. Going back to a project that is still open shows the tab
   you left it on.
+- Hold Ctrl (Cmd on a Mac) and the folder on each project tab turns into its number, from left to right,
+  up to 9. Press the number to go there. The numbers wait 0.2 seconds, so Ctrl+C does not make them flash;
+  a number works at once. Ctrl with a number never reaches Claude: a terminal reads Ctrl+3 as Escape.
 - If that session is open in another terminal, the tab says so, as it always does.
 
 ### Tabs
@@ -113,6 +116,9 @@ that were running, such as a dev server.
   not say where it is or how long the conversation is. So Armstrong (`src/scrollBar.ts`):
   - follows the lines as they move from one picture of the screen to the next;
   - guesses the length from the conversation file, and counts it the first time you drag to the top;
+  - goes in small steps until it knows the length, because Claude lands in the wrong place when the first
+    jump after opening is far;
+  - never asks again while an answer may still come, and learns how long Claude takes to answer;
   - moves Claude with its own keys: `Ctrl+Home`, `Ctrl+End`, `PgUp`, `PgDn` and the wheel.
 - Nothing is changed in Claude or its settings. If Claude changes these keys, dragging stops working there
   and the wheel still does.
@@ -254,6 +260,7 @@ Everything not listed here is the same code and behaves the same.
 | Shell in a tab | PowerShell | Your login shell, normally `zsh`, so your own PATH is loaded |
 | What you install | `armstrong.exe` in `~\.local\bin` | `Armstrong.app` in Applications, and a small `armstrong` command that opens it |
 | New, close, next tab | `Ctrl+Shift+T`, `Ctrl+Shift+W`, `Ctrl+Tab` | `Cmd+T`, `Cmd+W`, `Ctrl+Tab` |
+| Go to a project | `Ctrl+1` to `Ctrl+9` | `Cmd+1` to `Cmd+9` |
 | Copy and paste | `Ctrl+C` with text selected, `Ctrl+V` | `Cmd+C`, `Cmd+V` |
 | Paste an image | `Alt+V` | `Ctrl+V` |
 | Option key | Not applicable | Acts as Meta, which Claude's shortcuts need |

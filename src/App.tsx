@@ -9,11 +9,12 @@ import {
 } from './store';
 import { Cover, TerminalView } from './TerminalView';
 import { isMac } from './engine';
+import { dialogOpen, numberOf, useHeld } from './held';
 import { useTabDrag } from './tabDrag';
 import { findScreen } from './terminals';
 import { Dot, Icon, InlineEdit, Menu } from './ui';
 
-const keys = isMac ? { tab: '⌘T', close: '⌘W' } : { tab: 'Ctrl+Shift+T', close: 'Ctrl+Shift+W' };
+const keys = isMac ? { tab: '⌘T', close: '⌘W', project: '⌘' } : { tab: 'Ctrl+Shift+T', close: 'Ctrl+Shift+W', project: 'Ctrl+' };
 
 /** The same keys as the system's own terminal. Every other key belongs to Claude. */
 function shortcut(e: KeyboardEvent): (() => void) | null {
@@ -27,6 +28,12 @@ function shortcut(e: KeyboardEvent): (() => void) | null {
   if (key === '=' || key === '+') return () => setFontSize(now().saved.fontSize + 1);
   if (key === '-') return () => setFontSize(now().saved.fontSize - 1);
   if (key === '0') return () => setFontSize(13);
+  const number = e.shiftKey ? null : numberOf(e);
+  if (number && !dialogOpen()) {
+    // Also without such a project: a terminal reads Ctrl+3 as Escape, and that would stop Claude.
+    const there = now().saved.projects.filter((p) => p.open)[number - 1];
+    return () => there && there !== project && void showProject(there.id);
+  }
   return null;
 }
 
@@ -45,6 +52,14 @@ export default function App() {
   const [configuring, setConfiguring] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
   const draggable = useTabDrag(moveProject, backToTerminal);
+  const numbered = useHeld();
+  const shown = s?.saved.activeProject;
+
+  // With many projects the tab may be out of sight. Scrolling gives back a promise in newer browsers, and
+  // React would take that for the way to undo this. So nothing is returned here.
+  useEffect(() => {
+    document.querySelector('.project-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [shown]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -85,10 +100,10 @@ export default function App() {
     <div className="app">
       <header className="top">
         <nav className="projects" aria-label="Projects">
-          {s.saved.projects.filter((p) => p.open).map((p) => (
+          {s.saved.projects.filter((p) => p.open).map((p, i) => (
             <div key={p.id} className={p === project ? 'project-tab on' : 'project-tab'} {...draggable(p.id)}>
-              <button className="project-name" aria-current={p === project ? 'page' : undefined} title={p.path} onClick={() => void showProject(p.id)}>
-                <Icon name="folder" /> <span>{p.name}</span>
+              <button className="project-name" aria-current={p === project ? 'page' : undefined} title={i < 9 ? `${p.path}\n${keys.project}${i + 1}` : p.path} onClick={() => void showProject(p.id)}>
+                {numbered && i < 9 ? <kbd>{i + 1}</kbd> : <Icon name="folder" />} <span>{p.name}</span>
               </button>
               <span className="project-tools">
                 <button className="icon-btn" aria-label={`Default plugins and skills for ${p.name}`} title="Default plugins and skills" onClick={() => setConfiguring(p.id)}><Icon name="gear" /></button>
