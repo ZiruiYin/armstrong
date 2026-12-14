@@ -1,6 +1,6 @@
 {
   "name": "armstrong",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "Real shells with real Claude Code in tabs, remembered between runs.",
@@ -9,6 +9,7 @@
     "build": "node scripts/tauri.mjs build",
     "web:dev": "vite",
     "web:build": "tsc --noEmit && vite build",
+    "icons": "node scripts/icons.mjs",
     "test": "node scripts/test.mjs",
     "test:app": "node test/app.mjs"
   },

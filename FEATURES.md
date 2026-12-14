@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.2.1.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
+**Version 0.2.2.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
 there with real Claude yet.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -79,6 +79,8 @@ Claude), **built, not tried**.
 
 ## Changes
 
+- **0.2.2** (2026-12-13): a new icon, an astronaut's helmet with your prompt in the gold glass. The bars
+  around the terminal are 30% thinner: projects, session tabs, title, and the collapsed panels.
 - **0.2.1** (2026-12-13): a gear at the top right, where you choose the folder for your global skills.
   Fixed: a plugin of one project was missing from the list when the project's path had been typed with
   other capitals. Fixed: new skills and plugins only showed after switching windows. Fixed: unticking a

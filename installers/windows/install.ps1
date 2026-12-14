@@ -33,5 +33,6 @@ $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs
 $link.TargetPath = $to
 $link.WorkingDirectory = $env:USERPROFILE
 $link.Save()
+& "$env:SystemRoot\System32\ie4uinit.exe" -show  # Windows keeps old icons until it is told to look again
 
 Write-Host "Armstrong is installed. Type: armstrong"
