@@ -71,7 +71,8 @@ function pages(all, slow) {
     top = Math.max(0, Math.min(top + by, all - view));
     const seen = Array.from({ length: view }, (_, i) => (top + i < all ? `LINE ${top + i + 1} of ${all}` : ''));
     const lines = [...seen, '', '-----', '> ', '-----', 'hints'];
-    process.stdout.write(`\x1b[?2026h${lines.map((l, i) => `\x1b[${i + 1};1H${l}\x1b[K`).join('')}\x1b[?2026l`);
+    // Like Claude, it fills each line with spaces to the width of the screen.
+    process.stdout.write(`\x1b[?2026h${lines.map((l, i) => `\x1b[${i + 1};1H${l.padEnd(process.stdout.columns)}`).join('')}\x1b[?2026l`);
   };
   const hear = (data) => (slow ? setTimeout(answer, slow, data) : answer(data));
   const answer = (data) => {
@@ -90,7 +91,8 @@ function pages(all, slow) {
     if (times('\x1b[1;5F')) top = Infinity;
     draw((times(/\x1b\[<65;\d+;\d+M/) - times(/\x1b\[<64;\d+;\d+M/)) * 3 + (times('\x1b[6~') - times('\x1b[5~')) * half);
   };
-  const again = () => draw(0);
+  // Like Claude, it draws everything again a moment after the size changed.
+  const again = () => setTimeout(draw, 150, 0);
   process.stdout.write('\x1b[?1049h\x1b[?1003h\x1b[?1006h');
   process.stdin.on('data', hear);
   process.stdout.on('resize', again);

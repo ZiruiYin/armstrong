@@ -70,9 +70,11 @@ export class ScrollBar {
   /** Lines above the ones you see, and in all. */
   private above = 0;
   private total = 0;
+  /** The guess from the conversation file, and the width it was for: long lines take more rows when narrow. */
   private guess = 0;
-  /** The real length, once it was counted, and what the guess was then. */
-  private learned: { total: number; guess: number } | null = null;
+  private guessCols = 0;
+  /** The real length, once it was counted, and what the guess was then, at that width. */
+  private learned: { total: number; guess: number; cols: number } | null = null;
   /** Every move since this end was counted, so reaching the other one gives the real length. */
   private seen: 'start' | 'end' | null = null;
   /** Some of those moves came from a fast wheel, and their length was guessed. */
@@ -93,6 +95,8 @@ export class ScrollBar {
   /** How far the last move was, if that was not seen but only asked for. */
   private unseen = 0;
   private changed: (() => void) | null = null;
+  /** When the size last changed. Claude draws everything again then, and that is no scrolling. */
+  private resizedAt = -Infinity;
   /** Asking for the length takes a while for a long conversation. Never twice at a time. */
   private measuring = false;
   private again = false;
@@ -119,6 +123,7 @@ export class ScrollBar {
     term.onRender(() => this.look());
     term.onScroll(() => this.paint());
     term.onResize(() => {
+      this.resizedAt = performance.now();
       this.picture = [];
       this.measureSoon(SETTLED);
       this.paint();
@@ -165,14 +170,19 @@ export class ScrollBar {
     this.soon = setTimeout(() => void this.measure(), ms);
   }
 
-  /** Ask for the length again. You stay as far from the end as you are, or at the top. */
+  /** Ask for the length again. You stay at the top, or where you are. */
   private async measure(): Promise<void> {
     if (this.measuring) return void (this.again = true);
     const session = this.session;
     const cols = this.term.cols;
     if (!session || this.term.buffer.active.type !== 'alternate') return;
     this.measuring = true;
-    const guess = await this.length(session, cols).catch(() => 0);
+    // What was counted, was counted at one width. The guess at that width tells whether it still holds.
+    const l = this.learned;
+    const [guess, then] = await Promise.all([
+      this.length(session, cols),
+      l && l.cols !== cols ? this.length(session, l.cols) : 0,
+    ]).catch(() => [0, 0]);
     this.measuring = false;
     // Something changed while it was asking: ask once more for the latest.
     if (this.again) {
@@ -181,13 +191,23 @@ export class ScrollBar {
     }
     if (session !== this.session || cols !== this.term.cols || !guess || this.held) return;
     const below = this.room - this.above;
+    const share = this.room ? this.above / this.room : 1;
+    const resized = this.guessCols !== 0 && this.guessCols !== cols;
     this.guess = guess;
-    // Shorter than it was: Claude made a summary, and what was counted is gone.
-    if (this.learned && guess < this.learned.guess) this.learned = null;
-    const l = this.learned;
-    const length = l ? l.total + (guess - l.guess) * Math.max(0.5, Math.min(l.total / l.guess, 3)) : guess;
-    this.total = Math.max(Math.round(length), this.view + below);
-    this.above = this.above === 0 && below > 0 ? 0 : this.room - below;
+    this.guessCols = cols;
+    const k = this.learned;
+    const there = k && k.cols === cols ? guess : k === l ? then : 0;
+    // Shorter than it was at the same width: Claude made a summary, and what was counted is gone.
+    if (k && there < k.guess) this.learned = null;
+    const m = this.learned;
+    // What was counted and what came after, at the width it was counted at. Then as much longer or shorter
+    // as the guess is at this width.
+    const counted = m && m.total + (there - m.guess) * Math.max(0.5, Math.min(m.total / m.guess, 3));
+    const length = m && counted ? (counted * guess) / there : guess;
+    // At another width Claude keeps the same line at the top, and that is as far down as before. Otherwise
+    // the text grew at the end, and you stay as far from the end as you were.
+    this.total = Math.max(Math.round(length), this.view + (resized ? 0 : below));
+    this.above = this.above === 0 && below > 0 ? 0 : resized ? Math.round(share * this.room) : this.room - below;
     this.paint();
   }
 
@@ -291,13 +311,16 @@ export class ScrollBar {
 
   private learn(total: number): void {
     this.total = Math.max(total, this.view);
-    this.learned = { total: this.total, guess: Math.max(1, this.guess) };
+    this.learned = { total: this.total, guess: Math.max(1, this.guess), cols: this.guessCols || this.term.cols };
   }
 
   private look(): void {
     if (!this.follows) return this.paint();
     const b = this.term.buffer.active;
-    const picture = Array.from({ length: this.term.rows }, (_, i) => b.getLine(b.baseY + i)?.translateToString(true) ?? '');
+    // Claude fills each line with spaces to the width of the window. Without them a line is the same at any width.
+    const picture = Array.from({ length: this.term.rows }, (_, i) => b.getLine(b.baseY + i)?.translateToString(true).trimEnd() ?? '');
+    // While the size changes, Claude may draw a line or two off for a moment. The text stays where it is.
+    if (performance.now() - this.resizedAt < SETTLED) return void (this.picture = picture);
     // Asked to move before the first picture: it shows the text after the move.
     const by = !blank(this.picture) ? movedBy(this.picture, picture) : this.waiting && !blank(picture) ? this.asked.lines : 0;
     this.picture = picture;

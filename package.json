@@ -1,6 +1,6 @@
 {
   "name": "armstrong",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
   "description": "Real shells with real Claude Code in tabs, remembered between runs.",

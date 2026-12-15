@@ -287,6 +287,24 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   await wait(500);
   await dragBar(0.5);
   await until('the middle, by dragging there', () => line() > 330 && line() < 530);
+  // A narrower window that is then dragged wider, a while after the last move. Claude draws everything again
+  // at every width, and the bar stays where it was.
+  await wait(2000);
+  const pane = document.querySelector<HTMLElement>('.pane')!;
+  const wide = pane.getBoundingClientRect().width;
+  pane.style.width = `${wide - 200}px`;
+  await wait(600);
+  for (let step = 1; step <= 10; step++) {
+    pane.style.width = `${wide - 200 + 32 * step}px`;
+    await wait(60);
+  }
+  await wait(600);
+  pane.style.width = '';
+  await wait(1500);
+  const thumb = document.querySelector('.scroll-bar > div')!.getBoundingClientRect();
+  const track = document.querySelector('.scroll-bar')!.getBoundingClientRect();
+  const at = (thumb.top - track.top) / (track.height - thumb.height);
+  if (!(at > 0.3 && at < 0.7) || line() < 330 || line() > 530) throw new Error(`After a resize the bar is at ${at.toFixed(2)} and the text at line ${line()}`);
   await dragBar(1);
   await until('the last line, by dragging to the end', () => shows('LINE 900 of 900'));
   findScreen(tab()!.id)!.type('q');

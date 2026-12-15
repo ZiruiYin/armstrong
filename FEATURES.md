@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.2.5.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
+**Version 0.2.6.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
 there with real Claude yet.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -83,6 +83,8 @@ Claude), **built, not tried**.
 
 ## Changes
 
+- **0.2.6** (2026-12-14): the scroll bar stays where it is when the window or a side panel changes size.
+  It used to jump to the end, or to the top, while the text stayed where it was.
 - **0.2.5** (2026-12-14): long conversations no longer slow Armstrong down or take a lot of memory.
   It reads each conversation once, a line at a time, and after that only what was added. Resizing the
   window no longer reads it again for every step.
