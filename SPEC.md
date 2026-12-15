@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.2.4, 2026-12-13. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.2.5, 2026-12-14. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -116,6 +116,8 @@ that were running, such as a dev server.
   not say where it is or how long the conversation is. So Armstrong (`src/scrollBar.ts`):
   - follows the lines as they move from one picture of the screen to the next;
   - guesses the length from the conversation file, and counts it the first time you drag to the top;
+  - reads that file a line at a time, once for each width of the window, and after that only what was
+    added; while the window changes size, it waits until the size stays the same;
   - goes in small steps until it knows the length, because Claude lands in the wrong place when the first
     jump after opening is far;
   - never asks again while an answer may still come, and learns how long Claude takes to answer;

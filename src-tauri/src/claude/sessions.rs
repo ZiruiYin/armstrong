@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
@@ -78,26 +78,87 @@ pub fn file_of(id: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// How far one conversation file was counted, for one width of the screen.
+struct Counted {
+    file: PathBuf,
+    cols: usize,
+    /// Bytes read so far, always up to the end of a whole line.
+    done: u64,
+    lines: usize,
+    /// The line at which each message began, since the last summary.
+    starts: HashMap<u128, usize>,
+}
+
+/// The counts asked for last. A long conversation is read once, and after that only what was added.
+static COUNTED: LazyLock<Mutex<Vec<Counted>>> = LazyLock::new(Default::default);
+const KEEP: usize = 8;
+
 /// About how many lines this conversation takes on a screen of `cols` wide. Claude does not say, and
 /// folds some results and not others, so this is only a guess to begin with.
 pub fn lines_on_screen(id: &str, cols: usize) -> usize {
-    let Some(text) = file_of(id).and_then(|f| fs::read(f).ok()) else { return 0 };
-    let mut lines = 0;
-    let mut before = HashMap::new();
-    for line in String::from_utf8_lossy(&text).lines() {
-        let Ok(line) = serde_json::from_str::<Value>(line) else { continue };
+    let Some(file) = file_of(id) else { return 0 };
+    // One at a time: a second ask for the same file waits, and then finds it counted.
+    let mut all = COUNTED.lock().unwrap();
+    let mut counted = match all.iter().position(|c| c.file == file && c.cols == cols) {
+        Some(at) => all.remove(at),
+        None => Counted::new(file, cols),
+    };
+    counted.read_on();
+    let lines = counted.lines;
+    all.push(counted);
+    if all.len() > KEEP {
+        all.remove(0);
+    }
+    lines
+}
+
+impl Counted {
+    fn new(file: PathBuf, cols: usize) -> Self {
+        Self { file, cols, done: 0, lines: 0, starts: HashMap::new() }
+    }
+
+    /// Claude only adds to the end of the file. If it is shorter than what was read, it was made anew.
+    fn read_on(&mut self) {
+        let Ok(mut file) = File::open(&self.file) else { return };
+        if file.metadata().map_or(0, |m| m.len()) < self.done {
+            *self = Self::new(std::mem::take(&mut self.file), self.cols);
+        }
+        if file.seek(SeekFrom::Start(self.done)).is_err() {
+            return;
+        }
+        // A line at a time, so a long conversation never has to fit in memory.
+        let mut reader = BufReader::new(file);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match reader.read_until(b'\n', &mut line) {
+                // The last line is still being written when it has no end yet.
+                Ok(n) if n > 0 && line.ends_with(b"\n") => {
+                    self.done += n as u64;
+                    self.add(&line);
+                }
+                _ => return,
+            }
+        }
+    }
+
+    fn add(&mut self, line: &[u8]) {
+        let Ok(line) = serde_json::from_str::<Value>(&String::from_utf8_lossy(line)) else { return };
         if line["subtype"] == "compact_boundary" {
             // Claude made it shorter. It shows the last part it kept, and what came after.
             let kept = line["compactMetadata"]["preservedSegment"]["headUuid"].as_str();
-            lines = kept.and_then(|id| before.get(id)).map_or(0, |at| lines - at);
-            before.clear();
+            self.lines = kept.and_then(uuid_number).and_then(|id| self.starts.get(&id)).map_or(0, |at| self.lines - at);
+            self.starts.clear();
         }
-        if let Some(id) = line["uuid"].as_str() {
-            before.insert(id.to_string(), lines);
+        if let Some(id) = line["uuid"].as_str().and_then(uuid_number) {
+            self.starts.insert(id, self.lines);
         }
-        lines += height(&line, cols);
+        self.lines += height(&line, self.cols);
     }
-    lines
+}
+
+fn uuid_number(id: &str) -> Option<u128> {
+    uuid::Uuid::try_parse(id).ok().map(|u| u.as_u128())
 }
 
 fn height(line: &Value, cols: usize) -> usize {
@@ -313,6 +374,42 @@ mod tests {
         assert_eq!(tall(json!({ "type": "assistant", "message": { "content": parts } })), 4);
         assert_eq!(tall(json!({ "type": "user", "isMeta": true, "message": { "content": "hidden" } })), 0);
         assert_eq!(tall(json!({ "type": "summary" })), 0);
+    }
+
+    #[test]
+    fn counts_only_what_was_added() {
+        let dir = std::env::temp_dir().join(format!("armstrong-count-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.jsonl");
+        let id = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
+        let said = |n: u32, text: &str| json!({ "type": "user", "uuid": id(n), "message": { "content": text } }).to_string() + "\n";
+        let summary = json!({ "subtype": "compact_boundary", "uuid": id(9), "compactMetadata": { "preservedSegment": { "headUuid": id(3) } } });
+        let lines: Vec<String> = vec![said(1, "one"), said(2, "two\nlines"), said(3, "kept"), said(4, "also kept"), summary.to_string() + "\n", said(5, "after")];
+        let whole = |cols| {
+            let mut c = Counted::new(file.clone(), cols);
+            c.read_on();
+            c.lines
+        };
+        let mut c = Counted::new(file.clone(), 24);
+        let mut written = String::new();
+        for line in &lines {
+            // Half a line first, as when it is read while Claude writes it.
+            let (start, end) = line.split_at(line.len() / 2);
+            fs::write(&file, format!("{written}{start}")).unwrap();
+            c.read_on();
+            written.push_str(start);
+            written.push_str(end);
+            fs::write(&file, &written).unwrap();
+            c.read_on();
+            assert_eq!(c.lines, whole(24));
+        }
+        // Two lines each before the summary: kept from the third one on, then one more.
+        assert_eq!(c.lines, 2 + 2 + 2);
+        // Made anew, and shorter.
+        fs::write(&file, said(1, "one")).unwrap();
+        c.read_on();
+        assert_eq!(c.lines, 2);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

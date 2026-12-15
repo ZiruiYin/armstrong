@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.2.4.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
+**Version 0.2.5.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
 there with real Claude yet.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -83,6 +83,9 @@ Claude), **built, not tried**.
 
 ## Changes
 
+- **0.2.5** (2026-12-14): long conversations no longer slow Armstrong down or take a lot of memory.
+  It reads each conversation once, a line at a time, and after that only what was added. Resizing the
+  window no longer reads it again for every step.
 - **0.2.4** (2026-12-14): hold Ctrl to see a number on each project, and press the number to go there.
   The scroll bar keeps its place better when Claude is slow to answer. Save Selection while Claude
   works now always restarts the session afterwards; now and then it did not.

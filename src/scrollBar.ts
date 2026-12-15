@@ -24,6 +24,9 @@ const SURELY = 3000;
 /** An answer later than this is not one. */
 const LOST = 6000;
 
+/** While the size of the window changes, ask for the length only once it has stayed the same this long. */
+const SETTLED = 300;
+
 /** What happened to the last thing that was asked for. */
 type Answer = 'waiting' | 'moved' | 'quiet';
 const SMALLEST = 28;
@@ -90,6 +93,10 @@ export class ScrollBar {
   /** How far the last move was, if that was not seen but only asked for. */
   private unseen = 0;
   private changed: (() => void) | null = null;
+  /** Asking for the length takes a while for a long conversation. Never twice at a time. */
+  private measuring = false;
+  private again = false;
+  private soon: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly term: Terminal,
@@ -113,7 +120,7 @@ export class ScrollBar {
     term.onScroll(() => this.paint());
     term.onResize(() => {
       this.picture = [];
-      void this.measure();
+      this.measureSoon(SETTLED);
       this.paint();
     });
     term.buffer.onBufferChange(() => this.restart());
@@ -144,7 +151,7 @@ export class ScrollBar {
     this.seen = 'end';
     this.rough = false;
     this.before = null;
-    void this.measure();
+    this.measureSoon();
     this.paint();
   }
 
@@ -152,12 +159,27 @@ export class ScrollBar {
     return Math.max(STILL, Math.min(this.pace * 4, MOST_STILL));
   }
 
+  /** Many asks close together become one. */
+  private measureSoon(ms = 0): void {
+    clearTimeout(this.soon);
+    this.soon = setTimeout(() => void this.measure(), ms);
+  }
+
   /** Ask for the length again. You stay as far from the end as you are, or at the top. */
   private async measure(): Promise<void> {
+    if (this.measuring) return void (this.again = true);
     const session = this.session;
+    const cols = this.term.cols;
     if (!session || this.term.buffer.active.type !== 'alternate') return;
-    const guess = await this.length(session, this.term.cols).catch(() => 0);
-    if (session !== this.session || !guess || this.held) return;
+    this.measuring = true;
+    const guess = await this.length(session, cols).catch(() => 0);
+    this.measuring = false;
+    // Something changed while it was asking: ask once more for the latest.
+    if (this.again) {
+      this.again = false;
+      return this.measure();
+    }
+    if (session !== this.session || cols !== this.term.cols || !guess || this.held) return;
     const below = this.room - this.above;
     this.guess = guess;
     // Shorter than it was: Claude made a summary, and what was counted is gone.
@@ -178,7 +200,7 @@ export class ScrollBar {
     const start = data.includes(TO_START);
     const end = data.includes(TO_END);
     if (!up && !down && !start && !end) return;
-    if (up && this.above >= this.room && !this.held) void this.measure();
+    if (up && this.above >= this.room && !this.held) this.measureSoon();
     const at = performance.now();
     // Nothing is on its way any more, so counting starts again.
     const fresh = !this.coming;
@@ -453,6 +475,7 @@ export class ScrollBar {
 
   dispose(): void {
     clearTimeout(this.still);
+    clearTimeout(this.soon);
     this.goal = null;
     this.el.remove();
   }
