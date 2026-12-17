@@ -3,12 +3,12 @@ import { isOn, type Project, type Tab } from './model';
 import { addPluginFolder, dropPluginFolder, hasOldSkills, liveIn, restartTab, saveSelection, showPanel, statusOfTab, tick, undoTicks, type State } from './store';
 import { Icon } from './ui';
 
-/** Left: the plugins and skills of the open session. */
+/** Left: the plugins, MCP servers and skills of the open session. */
 export function AddonPanel({ s, project, tab }: { s: State; project: Project; tab: Tab | undefined }) {
   if (!s.saved.panels.left) {
     return (
-      <button className="rail" aria-label="Show plugins and skills" onClick={() => showPanel('left', true)}>
-        <Icon name="panelLeft" /> <span>Plugins and skills</span>
+      <button className="rail" aria-label="Show plugins, MCP servers and skills" onClick={() => showPanel('left', true)}>
+        <Icon name="panelLeft" /> <span>Plugins, MCP servers and skills</span>
       </button>
     );
   }
@@ -21,10 +21,10 @@ export function AddonPanel({ s, project, tab }: { s: State; project: Project; ta
   const leftClaude = !!tab && !live && s.prompts.includes(tab.id) && s.runs[tab.id]?.state === 'open' && s.claudeFound;
 
   return (
-    <aside className="panel addon-panel" aria-label="Plugins and skills">
+    <aside className="panel addon-panel" aria-label="Plugins, MCP servers and skills">
       <header className="panel-head">
         <h2>This session</h2>
-        <button className="icon-btn" aria-label="Collapse plugins and skills" title="Collapse" onClick={() => showPanel('left', false)}><Icon name="panelLeft" /></button>
+        <button className="icon-btn" aria-label="Collapse plugins, MCP servers and skills" title="Collapse" onClick={() => showPanel('left', false)}><Icon name="panelLeft" /></button>
       </header>
       {tab ? (
         <AddonPicker
@@ -36,7 +36,7 @@ export function AddonPanel({ s, project, tab }: { s: State; project: Project; ta
           onDropFolder={dropPluginFolder}
         />
       ) : (
-        <p className="folder-empty">Open a session to choose its plugins and skills.</p>
+        <p className="folder-empty">Open a session to choose its plugins, MCP servers and skills.</p>
       )}
       {tab && (ticks || oldSkills) && (
         <footer className="panel-foot">

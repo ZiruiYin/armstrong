@@ -113,7 +113,7 @@ svg { flex: none; }
 .rail span:not(.count) { writing-mode: vertical-rl; line-height: 1.2; }
 .rail .count { font-size: 11px; }
 
-/* Plugins and skills */
+/* Plugins, MCP servers and skills */
 .addons { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .addon-search { flex: none; width: auto; margin: 0 8px 6px; }
 .addon-lists { flex: 1; min-height: 0; overflow-y: auto; padding: 0 4px 10px; scrollbar-width: thin; }
@@ -128,8 +128,10 @@ svg { flex: none; }
 .addon-name small { display: block; color: var(--soft); font-size: 12px; }
 .addon-none { padding: 6px 8px; color: var(--soft); font-size: 12px; }
 .addons-wide .addon-search { margin: 0 20px 10px; }
-.addons-wide .addon-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 0 16px 12px; }
+.addons-wide .addon-lists { display: grid; grid-template: auto 1fr / 1fr 1fr; gap: 16px; padding: 0 16px 12px; }
 .addons-wide .addon-section + .addon-section { margin: 0; padding: 0; border: 0; }
+/* Skills, the longest list, at the right of the other two. */
+.addons-wide .addon-section:last-child { grid-area: 1 / 2 / span 2; }
 
 .addon-row { display: flex; align-items: center; border-radius: 5px; }
 .addon-row:hover { background: var(--hover); }
@@ -137,6 +139,7 @@ svg { flex: none; }
 .addon-row .icon-btn { opacity: 0; }
 .addon-row:hover .icon-btn, .addon-row .icon-btn:focus-visible { opacity: 1; }
 .addon-changed .addon-name { font-weight: 600; }
+.addon-stuck label { color: var(--soft); cursor: default; }
 .addon-add { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border-radius: 5px; color: var(--soft); }
 .addon-add:hover { background: var(--hover); color: var(--ink); }
 .panel-foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
@@ -250,7 +253,8 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
   .term-path { display: none; }
 }
 @media (max-width: 560px) {
-  .addons-wide .addon-lists { grid-template-columns: 1fr; align-content: start; }
+  .addons-wide .addon-lists { grid-template: none / 1fr; align-content: start; }
+  .addons-wide .addon-section:last-child { grid-area: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dot-working { animation: none; }

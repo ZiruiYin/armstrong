@@ -6,7 +6,7 @@ import { addPluginFolder, addProject, dropPluginFolder, setDefaults, setSkillsFo
 import { dropScreen, screenFor } from './terminals';
 import { Modal } from './ui';
 
-/** Which plugins and skills new sessions of a project start with: when adding it, and behind its gear. */
+/** Which plugins, MCP servers and skills new sessions of a project start with: when adding it, and behind its gear. */
 export function Defaults({ path, project, pluginFolders, skillsFolder, onClose }: {
   path: string;
   /** Missing when the project is being added. */
@@ -24,7 +24,7 @@ export function Defaults({ path, project, pluginFolders, skillsFolder, onClose }
   }, [path, pluginFolders, skillsFolder]);
 
   return (
-    <Modal title={project ? `Defaults for ${project.name}` : 'Confirm plugins and skills'} onClose={onClose} size="wide">
+    <Modal title={project ? `Defaults for ${project.name}` : 'Confirm plugins, MCP servers and skills'} onClose={onClose} size="wide">
       <p className="modal-note">
         {project
           ? 'Every new session in this project starts with these on. Sessions you already have keep their own.'

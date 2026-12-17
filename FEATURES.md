@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.2.6.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
+**Version 0.3.0.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
 there with real Claude yet.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -31,7 +31,7 @@ Claude), **built, not tried**.
 | + lists your 10 most recent projects. Picking one brings it back with its settings, folders and tabs | works | checked |
 | Choose Folder, under that list, opens File Explorer's (or Finder's) folder window | built, not tried | built, not tried |
 | Opening a project brings up its most recent session; a new one only if it has none | works | checked |
-| Gear: starting skills and plugins for new sessions | works | built, not tried |
+| Gear: starting plugins, MCP servers and skills for new sessions | works | built, not tried |
 | A moved folder keeps its tab, and offers Find folder or Remove project | works | built, not tried |
 
 ## Session tabs and terminal
@@ -49,7 +49,7 @@ Claude), **built, not tried**.
 | Pasting a picture | built, not tried | built, not tried |
 | Typing Chinese with an input method | built, not tried | built, not tried |
 
-## Skills and plugins (left panel)
+## Plugins, MCP servers and skills (left panel)
 
 | Feature | Windows | Mac |
 |---|---|---|
@@ -57,6 +57,8 @@ Claude), **built, not tried**.
 | Save Selection restarts the session and keeps the conversation; Undo | works | checked |
 | It waits while Claude works, and asks first if you have unsent text | works | checked |
 | Lists your skills and plugins, and those of the project, however its path was typed | works | checked |
+| Lists your MCP servers and those of the project, with a tick box to leave one out of a session | checked | built, not tried |
+| A server you switched off with `/mcp` shows as off, and says how to turn it on | checked | built, not tried |
 | A new skill or plugin shows up within a few seconds | works | checked |
 | Settings: a global skills folder of your choice. Claude asks once if you trust it | works | checked |
 | Choose Folder in Settings opens the system's folder picker | built, not tried | built, not tried |
@@ -78,11 +80,16 @@ Claude), **built, not tried**.
 - After closing, a half-finished reply, unsent text and other running commands do not come back.
 - Claude deletes conversations after 30 days. An older tab offers a new session instead.
 - The sessions list reads files that a Claude update could change.
+- A tick can leave an MCP server out of a session, but cannot bring back one you switched off with `/mcp`.
+  Servers that come with a plugin go on and off with it. Connectors from claude.ai are not listed.
 - A global skills folder chosen in Settings works in Armstrong only, not in a Claude started elsewhere.
   It comes on top of Claude's own folder, which Claude always uses. It cannot be on the network (Windows).
 
 ## Changes
 
+- **0.3.0** (2026-12-17): your MCP servers are in the left panel, under the plugins. Claude starts each one
+  again for every session, used or not. Untick the ones a session does not need to save memory, or
+  untick them behind a project's gear for all its new sessions.
 - **0.2.6** (2026-12-14): the scroll bar stays where it is when the window or a side panel changes size.
   It used to jump to the end, or to the top, while the text stayed where it was.
 - **0.2.5** (2026-12-14): long conversations no longer slow Armstrong down or take a lot of memory.

@@ -106,7 +106,7 @@ export default function App() {
                 {numbered && i < 9 ? <kbd>{i + 1}</kbd> : <Icon name="folder" />} <span>{p.name}</span>
               </button>
               <span className="project-tools">
-                <button className="icon-btn" aria-label={`Default plugins and skills for ${p.name}`} title="Default plugins and skills" onClick={() => setConfiguring(p.id)}><Icon name="gear" /></button>
+                <button className="icon-btn" aria-label={`Default plugins, MCP servers and skills for ${p.name}`} title="Default plugins, MCP servers and skills" onClick={() => setConfiguring(p.id)}><Icon name="gear" /></button>
                 <button className="icon-btn" aria-label={`Close ${p.name}`} title="Close project" onClick={() => void closeProject(p.id)}><Icon name="close" size={14} /></button>
               </span>
             </div>

@@ -133,12 +133,20 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   const addons = store.now().addons[project().id]!;
   if (addons.plugins.map((p) => p.name).join() !== 'release-kit,this-project') throw new Error(`Wrong plugins: ${addons.plugins.map((p) => p.name).join()}`);
   done('lists your plugins and those of this project, however its path was typed');
+  if (addons.servers.map((a) => `${a.name} ${a.on}`).join() !== 'notes true,paused false,search true') throw new Error(`Wrong MCP servers: ${JSON.stringify(addons.servers)}`);
+  const box = (name: string) => [...document.querySelectorAll('.addon-row')].find((r) => r.querySelector('.addon-name')?.firstChild?.textContent === name)?.querySelector('input');
+  await until('the MCP servers in the panel', () => box('notes')?.checked && box('search')?.checked && box('paused'));
+  if (box('paused')!.checked || !box('paused')!.disabled || box('notes')!.disabled) throw new Error('A server that is off in Claude should be off, and stay off');
+  done('lists your MCP servers and those of this project');
   store.tick(tab()!, 'skills', addons.skills[0]!, false);
+  box('notes')!.click();
   await until('the Save Selection button', () => button('Save Selection'));
   void store.saveSelection(tab()!);
-  await until('the same conversation, with the skill off', () => shows('STAND-IN ready: resumed') && shows('"write-tests":"off"') && shows('EARLIER hello'));
+  await until('the same conversation, with the skill off', () => shows('STAND-IN ready: resumed') && shows('"write-tests":"off"') && shows('"deniedMcpServers":[{"serverName":"notes"}]') && shows('EARLIER hello'));
   if (Object.keys(store.now().ticks).length) throw new Error('Nothing should be left to save');
+  if (box('notes')!.checked) throw new Error('The MCP server should be off now');
   done('Save Selection restarts the session and keeps the conversation');
+  done('switches an MCP server off for one session');
 
   await until('Claude in the tab', () => status() === 'finished');
   type('work 3');
@@ -373,7 +381,7 @@ async function second(done: (what: string) => void): Promise<void> {
   if (project().tabs[0] !== tab()) throw new Error('The session tabs are not in the order they were dragged to');
   if (store.now().saved.projects.find((p) => p.open) !== project()) throw new Error('The project tabs are not in the order they were dragged to');
   if (!store.now().saved.panels.right || project().folders[0]?.sessions.length !== 1) throw new Error('The panel or the folder is not back');
-  await until('the same conversation', () => shows('STAND-IN ready: resumed') && shows('EARLIER hello') && shows('"write-tests":"off"') && shows('GLOBAL tidy-up'));
+  await until('the same conversation', () => shows('STAND-IN ready: resumed') && shows('EARLIER hello') && shows('"write-tests":"off"') && shows('"serverName":"notes"') && shows('GLOBAL tidy-up'));
   if (title() !== 'My name') throw new Error(`The name is not back: ${title()}`);
   const others = Object.keys(store.now().runs).length;
   if (others !== 1) throw new Error(`${others} tabs started. Only the one on the screen should.`);

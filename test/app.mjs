@@ -22,6 +22,15 @@ fs.mkdirSync(path.join(dir, 'real folder'));
 fs.symlinkSync(path.join(dir, 'real folder'), path.join(dir, 'project one'), 'junction');
 fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: write-tests\ndescription: Writes tests.\n---\n');
 
+// MCP servers: yours, one of them off in this project, and one that comes with the project.
+// On a Mac, Claude goes by where a link leads. On Windows it goes by the path as it was typed.
+const here = win ? path.join(dir, 'project one') : path.join(dir, 'real folder');
+fs.writeFileSync(path.join(dir, 'claude', '.claude.json'), JSON.stringify({
+  mcpServers: { notes: { command: 'notes' }, paused: { command: 'paused' } },
+  projects: { [here.replaceAll('\\', '/')]: { disabledMcpServers: ['paused'] } },
+}));
+fs.writeFileSync(path.join(here, '.mcp.json'), JSON.stringify({ mcpServers: { search: { url: 'https://example.com/mcp' } } }));
+
 // Global skills in a folder of your own. This one has another name in its file than its folder has.
 fs.mkdirSync(path.join(dir, 'my skills', 'tidy-up'), { recursive: true });
 fs.writeFileSync(path.join(dir, 'my skills', 'tidy-up', 'SKILL.md'), '---\nname: Tidy\ndescription: Tidies up.\n---\n');

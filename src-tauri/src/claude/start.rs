@@ -14,6 +14,7 @@ pub struct Selection {
     skills: BTreeMap<String, bool>,
     plugins: BTreeMap<String, bool>,
     folders: BTreeMap<String, bool>,
+    servers: BTreeMap<String, bool>,
 }
 
 #[derive(Deserialize)]
@@ -43,6 +44,12 @@ impl Selection {
         }
         if !self.plugins.is_empty() {
             out.insert("enabledPlugins".into(), json!(self.plugins));
+        }
+        // Claude has no switch for one session, but it does leave out the servers that are denied.
+        let off: Vec<Value> =
+            self.servers.iter().filter(|(_, on)| !**on).map(|(name, _)| json!({ "serverName": name })).collect();
+        if !off.is_empty() {
+            out.insert("deniedMcpServers".into(), off.into());
         }
         (!out.is_empty()).then(|| out.into())
     }
@@ -99,7 +106,8 @@ mod tests {
             "addons": {
                 "skills": { "a": false, "b": true },
                 "plugins": { "p@m": false },
-                "folders": { "C:\\one": true, "C:\\two": false }
+                "folders": { "C:\\one": true, "C:\\two": false },
+                "servers": { "notes": false, "search": true }
             }
         }))
         .unwrap();
@@ -110,7 +118,11 @@ mod tests {
         let saved: Value = serde_json::from_str(&fs::read_to_string(&args[5]).unwrap()).unwrap();
         assert_eq!(
             saved,
-            json!({ "skillOverrides": { "a": "off", "b": "on" }, "enabledPlugins": { "p@m": false } })
+            json!({
+                "skillOverrides": { "a": "off", "b": "on" },
+                "enabledPlugins": { "p@m": false },
+                "deniedMcpServers": [{ "serverName": "notes" }]
+            })
         );
         let _ = fs::remove_dir_all(dir);
     }

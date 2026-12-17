@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { useSyncExternalStore } from 'react';
 import * as engine from './engine';
 import {
-  combine, firstTime, folderName, moved, newProject, nothing, samePath, uid,
+  combine, firstTime, folderName, moved, newProject, nothing, samePath, uid, upToDate,
   type Addon, type AddonKind, type Addons, type Folder, type Known, type Live, type Now, type Project, type Saved, type Selection, type Session, type Status, type Tab,
 } from './model';
 import { allScreens, dropScreen, findScreen, screenFor } from './terminals';
@@ -392,7 +392,7 @@ export const changeFolder = (projectId: string, id: string, next: Partial<Folder
   changeFolders(projectId, (all) => all.map((f) => (f.id === id ? { ...f, ...next } : f)));
 export const deleteFolder = (projectId: string, id: string): void => changeFolders(projectId, (all) => all.filter((f) => f.id !== id));
 
-/* ---------- Skills and plugins ---------- */
+/* ---------- Plugins, MCP servers and skills ---------- */
 
 export function tick(tab: Tab, kind: AddonKind, addon: Addon, on: boolean): void {
   const s = now();
@@ -510,7 +510,7 @@ export async function refreshList(project = activeProject(now())): Promise<Sessi
   return list;
 }
 
-/** The look at the skills and plugins that is going on. Only the newest one counts. */
+/** The look at the plugins, MCP servers and skills that is going on. Only the newest one counts. */
 let looking: { at: string } | null = null;
 export async function refreshAddons(must = false): Promise<void> {
   const project = activeProject(now());
@@ -577,7 +577,7 @@ async function onCloseAsked(): Promise<void> {
 export async function open(): Promise<engine.Opening> {
   const [start, version] = await Promise.all([engine.opening(), getVersion()]);
   state = {
-    saved: start.screen ?? firstTime(start.home),
+    saved: start.screen ? upToDate(start.screen) : firstTime(start.home),
     home: start.home, version, claudeFound: start.claudeFound, skillsHome: start.skillsHome, running: start.running.live, prompts: start.running.prompts,
     runs: {}, lists: {}, addons: {}, ticks: {}, queued: [], missing: [], notice: null, question: null,
   };

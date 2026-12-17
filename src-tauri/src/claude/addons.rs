@@ -1,7 +1,7 @@
-//! Your own skills and plugins. The ones that come with Claude are left out.
+//! Your own skills, plugins and MCP servers. The ones that come with Claude are left out.
 
 use super::skills_folder::{same, skills_in};
-use super::{config_dir, counts_file, home};
+use super::{config_dir, counts_file, home, repository, servers, settings_files};
 use crate::platform;
 use serde::Serialize;
 use serde_json::Value;
@@ -14,12 +14,12 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Addon {
-    /// What switches it in Claude's settings: the name of a skill's folder, a plugin's id, or a
-    /// plugin's folder.
+    /// What switches it in Claude's settings: the name of a skill's folder, a plugin's id, a
+    /// plugin's folder, or a server's name.
     pub key: String,
     pub name: String,
     pub about: String,
-    uses: u64,
+    pub uses: u64,
     /// What Claude's own settings say.
     pub on: bool,
 }
@@ -31,13 +31,15 @@ pub struct Addons {
     plugins: Vec<Addon>,
     /// Plugins loaded from a folder.
     folders: Vec<Addon>,
+    /// MCP servers.
+    servers: Vec<Addon>,
     /// Why the plugins could not be read, if so.
     trouble: Option<String>,
     /// Why the chosen global skills are not here, if so.
     skills_trouble: Option<String>,
 }
 
-fn json(path: &Path) -> Value {
+pub fn json(path: &Path) -> Value {
     fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
@@ -74,12 +76,14 @@ pub fn list(cwd: &Path, plugin_folders: &[String], skills_folder: Option<&Path>)
     let by_use = |a: &Addon, b: &Addon| {
         b.uses.cmp(&a.uses).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     };
+    let mut servers = servers::list(&counts, cwd);
     skills.sort_by(by_use);
     plugins.sort_by(by_use);
+    servers.sort_by(by_use);
     let skills_trouble = skills_folder
         .filter(|f| !f.is_dir())
         .map(|f| format!("The global skills folder is not there: {}", f.display()));
-    Addons { skills, plugins, folders, trouble, skills_trouble }
+    Addons { skills, plugins, folders, servers, trouble, skills_trouble }
 }
 
 /// Skills and commands of yours and of the project. When two have the same key, the first one found
@@ -95,7 +99,7 @@ fn skills(cwd: &Path, skills_folder: Option<&Path>) -> Vec<Addon> {
     };
     let mut roots = vec![config_dir()];
     // Claude also looks in the folders above, up to the repository's root.
-    let top = cwd.ancestors().find(|d| d.join(".git").exists()).unwrap_or(cwd);
+    let top = repository(cwd);
     for dir in cwd.ancestors() {
         if dir != home() {
             roots.push(dir.join(".claude"));
@@ -114,11 +118,7 @@ fn skills(cwd: &Path, skills_folder: Option<&Path>) -> Vec<Addon> {
         add(key, &file);
     }
     let mut found: Vec<Addon> = found.into_values().collect();
-    for settings in [
-        config_dir().join("settings.json"),
-        cwd.join(".claude").join("settings.json"),
-        cwd.join(".claude").join("settings.local.json"),
-    ] {
+    for settings in settings_files(cwd) {
         let chosen = json(&settings);
         for addon in &mut found {
             if let Some(word) = chosen["skillOverrides"][&addon.key].as_str() {
@@ -183,14 +183,11 @@ struct Answer {
 /// files has changed, or after a while.
 fn installed(cwd: &Path) -> Result<Vec<Addon>, String> {
     static ANSWERS: Mutex<BTreeMap<PathBuf, Answer>> = Mutex::new(BTreeMap::new());
-    let files = [
-        config_dir().join("plugins").join("installed_plugins.json"),
-        config_dir().join("settings.json"),
-        cwd.join(".claude").join("settings.json"),
-        cwd.join(".claude").join("settings.local.json"),
-    ]
-    .map(|f| fs::read(f).ok())
-    .to_vec();
+    let files = [config_dir().join("plugins").join("installed_plugins.json")]
+        .into_iter()
+        .chain(settings_files(cwd))
+        .map(|f| fs::read(f).ok())
+        .collect();
     let mut answers = ANSWERS.lock().unwrap();
     if let Some(a) = answers.get(cwd) {
         let good_for = Duration::from_secs(if a.plugins.is_ok() { 600 } else { 30 });

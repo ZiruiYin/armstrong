@@ -1,6 +1,7 @@
 /* The shapes, and the questions that can be answered from them alone. */
 
-export type AddonKind = 'skills' | 'plugins' | 'folders';
+/** `folders` are plugins loaded from a folder, and `servers` are MCP servers. */
+export type AddonKind = 'skills' | 'plugins' | 'folders' | 'servers';
 
 /** Boxes ticked or unticked by hand. Anything not in here follows Claude's own settings. */
 export type Selection = Record<AddonKind, Record<string, boolean>>;
@@ -9,6 +10,7 @@ export interface Addon {
   key: string;
   name: string;
   about: string;
+  /** What Claude's own settings say. */
   on: boolean;
 }
 export type Addons = Record<AddonKind, Addon[]> & { trouble: string | null; skillsTrouble: string | null };
@@ -97,7 +99,7 @@ export const statusLabel: Record<Status, string> = {
 };
 
 export const uid = (): string => crypto.randomUUID();
-export const nothing = (): Selection => ({ skills: {}, plugins: {}, folders: {} });
+export const nothing = (): Selection => ({ skills: {}, plugins: {}, folders: {}, servers: {} });
 
 export const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
@@ -128,7 +130,11 @@ export const samePath = (a: string, b: string): boolean => {
   return plain(a) === plain(b);
 };
 
+/** A server that is off in Claude itself stays off: a session can only leave servers out. */
+export const isStuck = (addon: Addon, kind: AddonKind): boolean => kind === 'servers' && !addon.on;
+
 export const isOn = (addon: Addon, kind: AddonKind, ...choices: (Selection | undefined)[]): boolean => {
+  if (isStuck(addon, kind)) return false;
   for (const c of choices) {
     const chosen = c?.[kind][addon.key];
     if (chosen !== undefined) return chosen;
@@ -141,6 +147,14 @@ export const combine = (under: Selection | undefined, over: Selection | undefine
   skills: { ...under?.skills, ...over?.skills },
   plugins: { ...under?.plugins, ...over?.plugins },
   folders: { ...under?.folders, ...over?.folders },
+  servers: { ...under?.servers, ...over?.servers },
+});
+
+/** What an older Armstrong saved, with the kinds of add-on that it did not know yet. */
+export const upToDate = (saved: Saved): Saved => ({
+  ...saved,
+  projects: saved.projects.map((p) => ({ ...p, defaults: combine(p.defaults, undefined) })),
+  sessions: Object.fromEntries(Object.entries(saved.sessions).map(([id, k]) => [id, k.addons ? { ...k, addons: combine(k.addons, undefined) } : k])),
 });
 
 export function ago(time: number): string {

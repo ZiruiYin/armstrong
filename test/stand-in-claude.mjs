@@ -45,7 +45,8 @@ if (resumed && args.includes('--fork-session')) fs.copyFileSync(path.join(folder
 
 // Claude asks about a folder it is given, until you said yes to a Claude inside it.
 const notes = path.join(root, '.claude.json');
-const trusted = (dir) => fs.existsSync(notes) && !!JSON.parse(fs.readFileSync(notes, 'utf8')).projects[dir.replaceAll('\\', '/')]?.hasTrustDialogAccepted;
+const noted = JSON.parse(fs.readFileSync(notes, 'utf8'));
+const trusted = (dir) => !!noted.projects[dir.replaceAll('\\', '/')]?.hasTrustDialogAccepted;
 const added = after('--add-dir');
 const asks = added ? !trusted(added) : path.basename(process.cwd()) === 'global' && !trusted(process.cwd());
 if (asks) {
@@ -54,7 +55,10 @@ if (asks) {
   const said = await new Promise((r) => answer.once('line', r));
   answer.close();
   if (!said.includes('yes')) process.exit();
-  if (!added) fs.writeFileSync(notes, JSON.stringify({ projects: { [process.cwd().replaceAll('\\', '/')]: { hasTrustDialogAccepted: true } } }));
+  if (!added) {
+    noted.projects[process.cwd().replaceAll('\\', '/')] = { hasTrustDialogAccepted: true };
+    fs.writeFileSync(notes, JSON.stringify(noted));
+  }
 }
 
 console.log(`STAND-IN ready: ${resumed ? 'resumed' : 'new'} ${id}`);

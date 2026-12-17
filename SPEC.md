@@ -23,7 +23,7 @@ installer for other people, and any of canvas-ide's drawing features.
 | Closing | Everything stops, like PowerShell. Armstrong warns first only if Claude is working |
 | Where you type `armstrong` | Makes no difference. It always opens the same way |
 | Sessions list | The same list as `/resume`, including sessions started outside Armstrong |
-| Skills and plugins | Tick boxes, then **Save Selection** restarts that session with the change |
+| Plugins, MCP servers and skills | Tick boxes, then **Save Selection** restarts that session with the change |
 | Root folder | The first time, one project opens at your home folder, `C:\Users\zirui` |
 | Opening a project | + lists the 10 most recent projects, then **Choose Folder**. Their settings are kept |
 | What a project opens with | Its most recent session, not a new one |
@@ -87,7 +87,8 @@ that were running, such as a dev server.
 - **+** lists the 10 projects you went to last, open ones too. Under them, **Choose Folder** opens the
   system's folder window. With fewer than 10, it lists the ones there are.
 - A project from the list comes back as you left it: starting ticks, folders and tabs. Nothing is asked.
-  Only a folder that is new to Armstrong asks which plugins and skills its new sessions start with.
+  Only a folder that is new to Armstrong asks which plugins, MCP servers and skills its new sessions
+  start with.
 - When a project opens, its most recent session comes up, also one that was made outside Armstrong.
   A folder without sessions gets a new one. Going back to a project that is still open shows the tab
   you left it on.
@@ -127,21 +128,31 @@ that were running, such as a dev server.
 - Nothing is changed in Claude or its settings. If Claude changes these keys, dragging stops working there
   and the wheel still does.
 
-### Skills and plugins (left panel)
+### Plugins, MCP servers and skills (left panel)
 - **Skills:** your own, from `~/.claude/skills`, the folder chosen in Settings, and the project's
   `.claude/skills` and `.claude/commands`. **Plugins:** the ones you installed. Built-in ones, and the document skills
   Claude syncs from claude.ai, are hidden.
 - A skill that comes inside a plugin is switched with its plugin. Claude has no separate switch.
 - **Add plugin folder** adds a plugin that is not installed, such as Doppelganger. Armstrong remembers the
   folder, and ticking it loads it with `--plugin-dir`.
-- Today there are 1 skill and 3 installed plugins. Above 20, a search box appears, the
+- **MCP servers** are programs, or places online, that give Claude more tools. Claude starts its own copy of
+  each for every session, used or not. Listed are the ones you added, for every project or for this
+  one, and the ones in a `.mcp.json` in the project's folder or above it.
+  - `claude mcp list` starts every server to see if it works, so Armstrong reads Claude's files instead.
+  - Unticking one leaves it out of that session. A server that you switched off with `/mcp` is shown as
+    off, without a working box, because a session's settings can only leave servers out.
+  - A server that comes inside a plugin goes with its plugin. Connectors from claude.ai run online, take
+    no memory here, and are not listed.
+  - Under the mouse it says where a server comes from and where it runs, never its command or full address:
+    those can hold a password.
+- Today there are 1 skill, 3 installed plugins and 2 MCP servers. Above 20, a search box appears, the
   most used come first, and the ones that are off and rarely used only show when you search.
 - Ticking changes nothing yet. **Save Selection** appears at the bottom of the panel, with **Undo**.
 - Saving closes that tab's PowerShell and starts a new one that resumes the same conversation with
   the new selection. If Claude is working, the button says it will restart when the reply is finished.
   If you have unsent text, Armstrong asks first.
 - It changes only this session. Your Claude settings files are never edited.
-- The list looks for new skills and plugins every 4 seconds. Claude is only asked for its plugins, which
+- The list looks for new plugins, MCP servers and skills every 4 seconds. Claude is only asked for its plugins, which
   takes about a second, when one of its plugin or settings files has changed.
 - The gear on a project sets the starting ticks for **new** sessions in that project.
 
@@ -177,6 +188,8 @@ that were running, such as a dev server.
 | Skills from a folder of your choice | `claude --add-dir <folder with a link>` | Yes. The link is our own idea, and it worked in my test |
 | Whether you trust that folder | `hasTrustDialogAccepted` in `~/.claude.json`, only read | **No** |
 | Plugins on or off | `enabledPlugins` in that settings file | The setting is. Using it for one session is not spelled out, but it worked in my test |
+| MCP servers: which there are | `~/.claude.json` and `.mcp.json`, only read | Both are described. That the first one goes by the repository's folder is what we saw |
+| MCP servers off | `deniedMcpServers` in that settings file | The setting is. Using it for one session is not spelled out, but it worked in my test |
 | Working, waiting or finished | Watch `~/.claude/sessions/`. Fall back to `claude agents --json` | Only the fallback |
 | List and titles | Read the start and end of each conversation file | **No** |
 | Rename | Add one `custom-title` line to the conversation file, as Claude's own SDK does | Only through the SDK |
@@ -214,11 +227,11 @@ The previous copy is kept, and used if the file is damaged.
     "activeProject": "p1",
     "projects": [{
       "id": "p1", "name": "zirui", "path": "C:\\Users\\zirui", "open": true,
-      "defaults": { "skills": { "fireworks-tech-graph": true }, "plugins": {}, "folders": {} },
+      "defaults": { "skills": { "fireworks-tech-graph": true }, "plugins": {}, "folders": {}, "servers": {} },
       "tabs": [{ "id": "t1", "sessionId": "<session id>" }], "activeTab": "t1",
       "folders": [{ "id": "f1", "name": "Research", "open": true, "sessions": ["<session id>"] }]
     }],
-    "sessions": { "<session id>": { "title": "last known", "started": true, "addons": { "skills": {}, "plugins": {}, "folders": {} } } }
+    "sessions": { "<session id>": { "title": "last known", "started": true, "addons": { "skills": {}, "plugins": {}, "folders": {}, "servers": {} } } }
   }
 }
 ```
