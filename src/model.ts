@@ -157,6 +157,13 @@ export const upToDate = (saved: Saved): Saved => ({
   sessions: Object.fromEntries(Object.entries(saved.sessions).map(([id, k]) => [id, k.addons ? { ...k, addons: combine(k.addons, undefined) } : k])),
 });
 
+/** How far the bar behind a session goes: nothing for now, then quickly at first and slower later. A
+    month, after which Claude deletes a conversation, ends just before its time. */
+export const ageBar = (time: number): number => {
+  const hours = (Date.now() - time) / 3_600_000;
+  return hours < 1 / 60 ? 0 : Math.round(Math.min(204, 34 + 26 * Math.log(1 + hours)));
+};
+
 export function ago(time: number): string {
   const min = Math.floor((Date.now() - time) / 60000);
   if (min < 1) return 'now';

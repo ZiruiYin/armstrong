@@ -128,6 +128,17 @@ that were running, such as a dev server.
 - Nothing is changed in Claude or its settings. If Claude changes these keys, dragging stops working there
   and the wheel still does.
 
+### The look
+- Everything around the terminal is flat colour: no pictures, no see-through layers, nothing that keeps
+  moving. It must never take room from the terminal.
+- Black is where you are: the open project, and the open tab, which runs into the terminal. Gold is what
+  to press next. Both the open project and the gold button end in the point of a prompt, like the icon.
+- The bar behind a session grows with its age: quickly in the first hours, then slower, up to a month.
+- The letters are Jost, close to Futura, which is on the plaque that Apollo 11 left on the Moon. The file is
+  `src/fonts/jost.woff2` (26 KB, Latin only), under the SIL Open Font License. Other scripts come from the system.
+- The icon is drawn by `src-tauri/icons/art/moon.html`, which works out the light on a piece of Moon ground.
+  Up to 64 pixels it is the simpler `small.svg`. `npm run icons` makes every file from these two.
+
 ### Plugins, MCP servers and skills (left panel)
 - **Skills:** your own, from `~/.claude/skills`, the folder chosen in Settings, and the project's
   `.claude/skills` and `.claude/commands`. **Plugins:** the ones you installed. Built-in ones, and the document skills

@@ -1,5 +1,5 @@
-import { useRef, useState, type PointerEvent as Press } from 'react';
-import { ago, type Project } from './model';
+import { useRef, useState, type CSSProperties, type PointerEvent as Press } from 'react';
+import { ageBar, ago, type Project } from './model';
 import {
   activeTab, addFolder, changeFolder, deleteFolder, moveToFolder, openSession, removeSession, rename, showPanel, statusOfSession, titleOf, type State,
 } from './store';
@@ -79,7 +79,7 @@ export function SessionsPanel({ s, project, drag, onDrag }: { s: State; project:
     }
     const status = statusOfSession(s, x.id);
     return (
-      <li key={x.id} className={`session-row${x.id === current ? ' on' : ''}${drag?.id === x.id ? ' dragging' : ''}`}>
+      <li key={x.id} className={`session-row${x.id === current ? ' on' : ''}${drag?.id === x.id ? ' dragging' : ''}`} style={{ '--age': `${ageBar(x.updated)}px` } as CSSProperties}>
         {editing === x.id ? (
           <div className="session-open">
             <Dot status={status} />

@@ -20,6 +20,7 @@ Claude), **built, not tried**.
 | Version number at the top right | works | checked |
 | Gear at the top right, next to the version: Settings | works | checked |
 | Text size: Ctrl (Cmd on Mac) with +, - or 0 | works | built, not tried |
+| A flat look: the open project and tab are black, gold is what to press next, on is a full moon and off a thin one | checked | built, not tried |
 
 ## Projects (top bar)
 
@@ -72,6 +73,7 @@ Claude), **built, not tried**.
 |---|---|---|
 | The same list as `/resume`, also when the project folder is a link | works | checked |
 | Click or drag to open; folders to group | works | checked |
+| The older a session, the longer the black bar behind its title | checked | built, not tried |
 | Remove, to the Recycle Bin or Trash | works | built, not tried |
 | Will not open a session that is open elsewhere; offers a copy | works | built, not tried |
 
@@ -90,6 +92,9 @@ Claude), **built, not tried**.
 - **0.3.0** (2026-12-17): your MCP servers are in the left panel, under the plugins. Claude starts each one
   again for every session, used or not. Untick the ones a session does not need to save memory, or
   untick them behind a project's gear for all its new sessions.
+  A new look around the terminal, in flat colours. The terminal is a little larger, because the gaps
+  around it are gone, and the dot of a working session no longer pulses, so nothing on the frame keeps
+  moving. A new icon: a moon with its daylight bent into a prompt.
 - **0.2.6** (2026-12-14): the scroll bar stays where it is when the window or a side panel changes size.
   It used to jump to the end, or to the top, while the text stayed where it was.
 - **0.2.5** (2026-12-14): long conversations no longer slow Armstrong down or take a lot of memory.

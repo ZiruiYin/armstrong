@@ -103,7 +103,7 @@ export default function App() {
           {s.saved.projects.filter((p) => p.open).map((p, i) => (
             <div key={p.id} className={p === project ? 'project-tab on' : 'project-tab'} {...draggable(p.id)}>
               <button className="project-name" aria-current={p === project ? 'page' : undefined} title={i < 9 ? `${p.path}\n${keys.project}${i + 1}` : p.path} onClick={() => void showProject(p.id)}>
-                {numbered && i < 9 ? <kbd>{i + 1}</kbd> : <Icon name="folder" />} <span>{p.name}</span>
+                <span>{p.name}</span>{numbered && i < 9 && <kbd>{i + 1}</kbd>}
               </button>
               <span className="project-tools">
                 <button className="icon-btn" aria-label={`Default plugins, MCP servers and skills for ${p.name}`} title="Default plugins, MCP servers and skills" onClick={() => setConfiguring(p.id)}><Icon name="gear" /></button>

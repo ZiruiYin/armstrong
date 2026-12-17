@@ -1,6 +1,6 @@
 import { emit } from '@tauri-apps/api/event';
 import * as engine from './engine';
-import { newProject, nothing, recentProjects, type Tab } from './model';
+import { ageBar, newProject, nothing, recentProjects, type Tab } from './model';
 import * as store from './store';
 import { allScreens, findScreen, type Screen } from './terminals';
 
@@ -104,6 +104,8 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   const right = on('.version')!.getBoundingClientRect().right;
   if (window.innerWidth - right > 4) throw new Error('The version is not at the right edge');
   done('shows the version at the top right');
+  await until('its own letters', () => [...document.fonts].some((f) => f.family === 'Jost' && f.status === 'loaded'));
+  done('loads its own letters');
 
   await until('a new session in the home folder', () => shows('STAND-IN ready: new') && status() === 'new');
   done('opens at the home folder with one session');
@@ -202,6 +204,10 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   store.moveToFolder(project().id, id, group);
   store.showPanel('right', true);
   await until('the folder in the panel', () => on('.folder .session-title')?.textContent === 'New folder');
+  const hour = 3_600_000;
+  const bars = [0, 1, 24, 24 * 12, 24 * 400].map((h) => ageBar(Date.now() - h * hour));
+  if (bars[0] !== 0 || bars.some((b, i) => i > 0 && b <= bars[i - 1]!) || bars.at(-1)! > 204) throw new Error(`Wrong bars for older sessions: ${bars}`);
+  if (!on('.session-row')!.getAttribute('style')?.includes('--age')) throw new Error('A session has no bar for its age');
   done('opens a past session and groups it');
 
   store.newSession(project().id);
