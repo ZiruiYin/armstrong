@@ -33,11 +33,7 @@ impl Procs {
     /// Whether the program that had this number at `time` still runs. Numbers are used again, so a
     /// program that began later is somebody else. `time` is in milliseconds, or 0 when it is not known.
     pub fn still_runs(&self, pid: u32, time: u64) -> bool {
-        self.0.process(Pid::from_u32(pid)).is_some_and(|p| match p.start_time() {
-            // Not told, because it belongs to the system or to an administrator. Then its name has to do.
-            0 => ["claude", "node"].iter().any(|n| p.name().to_string_lossy().to_lowercase().starts_with(n)),
-            began => time == 0 || began * 1000 <= time,
-        })
+        self.0.process(Pid::from_u32(pid)).is_some_and(|p| ran_at(&p.name().to_string_lossy(), p.start_time(), time))
     }
 
     fn parent(&self, pid: u32) -> Option<u32> {
@@ -86,6 +82,15 @@ impl Procs {
     }
 }
 
+/// Whether a program with this name, that `began` at this second, can be the one that ran at `time`.
+fn ran_at(name: &str, began: u64, time: u64) -> bool {
+    if began == 0 {
+        // Not told, because it belongs to the system or to an administrator. Then its name has to do.
+        return ["claude", "node"].iter().any(|n| name.to_lowercase().starts_with(n));
+    }
+    time == 0 || began * 1000 <= time
+}
+
 /// Wait until these programs are gone, and end the ones still there when time is up.
 pub fn wait_gone(pids: &[u32], limit: Duration) {
     let start = Instant::now();
@@ -124,11 +129,12 @@ mod tests {
         assert!(!procs.still_runs(me, now - 3_600_000));
     }
 
-    /// Windows does not say when its own programs began. Number 4 is always one of those.
-    #[cfg(windows)]
     #[test]
     fn a_part_of_windows_is_not_claude() {
-        let procs = Procs::only(&[4]);
-        assert!(procs.alive(4) && !procs.still_runs(4, u64::MAX) && !procs.still_runs(4, 0));
+        // It does not say when it began.
+        assert!(!ran_at("svchost.exe", 0, 5_000) && !ran_at("System", 0, 0));
+        assert!(ran_at("claude.exe", 0, 5_000) && ran_at("Node.exe", 0, 0));
+        // Anything that does say goes by that.
+        assert!(ran_at("claude.exe", 5, 5_000) && ran_at("claude.exe", 6, 0) && !ran_at("claude.exe", 6, 5_000));
     }
 }
