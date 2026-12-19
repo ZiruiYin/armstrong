@@ -33,7 +33,11 @@ impl Procs {
     /// Whether the program that had this number at `time` still runs. Numbers are used again, so a
     /// program that began later is somebody else. `time` is in milliseconds, or 0 when it is not known.
     pub fn still_runs(&self, pid: u32, time: u64) -> bool {
-        self.0.process(Pid::from_u32(pid)).is_some_and(|p| time == 0 || p.start_time() * 1000 <= time)
+        self.0.process(Pid::from_u32(pid)).is_some_and(|p| match p.start_time() {
+            // Not told, because it belongs to the system or to an administrator. Then its name has to do.
+            0 => ["claude", "node"].iter().any(|n| p.name().to_string_lossy().to_lowercase().starts_with(n)),
+            began => time == 0 || began * 1000 <= time,
+        })
     }
 
     fn parent(&self, pid: u32) -> Option<u32> {
@@ -99,6 +103,13 @@ pub fn wait_gone(pids: &[u32], limit: Duration) {
     }
 }
 
+/// End these programs without asking, and wait until they are gone.
+pub fn end_now(pids: &[u32]) {
+    let now = Procs::only(pids);
+    pids.iter().for_each(|&p| now.kill(p));
+    wait_gone(pids, Duration::from_secs(2));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,5 +122,13 @@ mod tests {
         let procs = Procs::only(&[me]);
         assert!(procs.still_runs(me, now) && procs.still_runs(me, 0));
         assert!(!procs.still_runs(me, now - 3_600_000));
+    }
+
+    /// Windows does not say when its own programs began. Number 4 is always one of those.
+    #[cfg(windows)]
+    #[test]
+    fn a_part_of_windows_is_not_claude() {
+        let procs = Procs::only(&[4]);
+        assert!(procs.alive(4) && !procs.still_runs(4, u64::MAX) && !procs.still_runs(4, 0));
     }
 }

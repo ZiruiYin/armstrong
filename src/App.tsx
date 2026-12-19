@@ -5,7 +5,7 @@ import { Ask, Defaults, Settings } from './Dialogs';
 import { recentProjects, type Project } from './model';
 import { SessionsPanel, type Drag } from './SessionsPanel';
 import {
-  activeProject, activeTab, chooseFolder, closeProject, closeTab, findFolder, forgetProject, moveProject, moveTab, newSession, notice, now, rename, setFontSize, showPanel, showProject, showTab, statusOfTab, stepTab, titleOf, useStore, type State,
+  activeProject, activeTab, chooseFolder, closeAll, closeProject, closeTab, findFolder, forgetProject, isAway, isHere, moveProject, moveTab, newSession, newWindow, notice, now, projectsHere, rename, setFontSize, showPanel, showProject, showTab, statusOfTab, stepTab, titleOf, unlistProject, useStore, type State,
 } from './store';
 import { Cover, TerminalView } from './TerminalView';
 import { isMac } from './engine';
@@ -14,7 +14,9 @@ import { useTabDrag } from './tabDrag';
 import { findScreen } from './terminals';
 import { Dot, Icon, InlineEdit, Menu } from './ui';
 
-const keys = isMac ? { tab: '⌘T', close: '⌘W', project: '⌘' } : { tab: 'Ctrl+Shift+T', close: 'Ctrl+Shift+W', project: 'Ctrl+' };
+const keys = isMac
+  ? { tab: '⌘T', close: '⌘W', project: '⌘', window: '⌘N', quit: '⌘Q' }
+  : { tab: 'Ctrl+Shift+T', close: 'Ctrl+Shift+W', project: 'Ctrl+', window: 'Ctrl+Shift+N', quit: 'Ctrl+Shift+Q' };
 
 /** The same keys as the system's own terminal. Every other key belongs to Claude. */
 function shortcut(e: KeyboardEvent): (() => void) | null {
@@ -25,13 +27,15 @@ function shortcut(e: KeyboardEvent): (() => void) | null {
   if (!main) return null;
   if (key === 't' && e.shiftKey !== isMac) return () => project && newSession(project.id);
   if (key === 'w' && e.shiftKey !== isMac) return () => project?.activeTab && void closeTab(project.activeTab);
+  if (key === 'n' && e.shiftKey !== isMac) return () => void newWindow();
+  if (key === 'q' && e.shiftKey && !isMac) return () => void closeAll(); // On a Mac the menu bar has it.
   if (key === '=' || key === '+') return () => setFontSize(now().saved.fontSize + 1);
   if (key === '-') return () => setFontSize(now().saved.fontSize - 1);
   if (key === '0') return () => setFontSize(13);
   const number = e.shiftKey ? null : numberOf(e);
   if (number && !dialogOpen()) {
     // Also without such a project: a terminal reads Ctrl+3 as Escape, and that would stop Claude.
-    const there = now().saved.projects.filter((p) => p.open)[number - 1];
+    const there = projectsHere(now())[number - 1];
     return () => there && there !== project && void showProject(there.id);
   }
   return null;
@@ -100,7 +104,7 @@ export default function App() {
     <div className="app">
       <header className="top">
         <nav className="projects" aria-label="Projects">
-          {s.saved.projects.filter((p) => p.open).map((p, i) => (
+          {projectsHere(s).map((p, i) => (
             <div key={p.id} className={p === project ? 'project-tab on' : 'project-tab'} {...draggable(p.id)}>
               <button className="project-name" aria-current={p === project ? 'page' : undefined} title={i < 9 ? `${p.path}\n${keys.project}${i + 1}` : p.path} onClick={() => void showProject(p.id)}>
                 <span>{p.name}</span>{numbered && i < 9 && <kbd>{i + 1}</kbd>}
@@ -113,6 +117,10 @@ export default function App() {
           ))}
           <button className="icon-btn add" aria-label="Open project" title="Open project" aria-haspopup="menu" onClick={pick}><Icon name="plus" /></button>
         </nav>
+        <button className="icon-btn" aria-label="New window" title={`New window (${keys.window})`} onClick={() => void newWindow()}><Icon name="window" /></button>
+        {s.windows > 1 && (
+          <button className="icon-btn" aria-label="Close all windows" title={`Close all windows (${keys.quit})\nThey all come back next time`} onClick={() => void closeAll()}><Icon name="windows" /></button>
+        )}
         <button className="icon-btn" aria-label="Settings" title="Settings" onClick={() => setSettings(true)}><Icon name="gear" /></button>
         <span className="version" title="Armstrong's version">v{s.version}</span>
       </header>
@@ -164,10 +172,16 @@ export default function App() {
       {picking && (
         <Menu x={picking.x} y={picking.y} label="Open project" wide onClose={() => setPicking(null)}>
           {recentProjects(s.saved.projects).map((p) => (
-            <button key={p.id} role="menuitem" title={p.path} onClick={() => { setPicking(null); void showProject(p.id); }}>
-              <Icon name="folder" /> <span className="recent">{p.name}<small>{p.path}</small></span>
-              {p.open && <span className="count">Open</span>}
-            </button>
+            <div key={p.id} className="menu-row" role="none">
+              <button role="menuitem" title={p.path} onClick={() => { setPicking(null); void showProject(p.id); }}>
+                <Icon name="folder" /> <span className="recent">{p.name}<small>{p.path}</small></span>
+                {isHere(p) && <span className="count">Open</span>}
+                {isAway(p) && <span className="count">Other window</span>}
+              </button>
+              {!p.open && (
+                <button className="icon-btn" aria-label={`Remove ${p.name} from this list`} title="Remove from this list. Choose Folder brings it back as it was" onClick={() => unlistProject(p.id)}><Icon name="close" size={14} /></button>
+              )}
+            </div>
           ))}
           {s.saved.projects.length > 0 && <hr />}
           <button role="menuitem" onClick={() => { setPicking(null); void chooseFolder().then(setAdding); }}><Icon name="folderPlus" /> Choose Folder</button>

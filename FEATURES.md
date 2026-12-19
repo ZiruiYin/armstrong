@@ -1,22 +1,25 @@
 # Armstrong features
 
-**Version 0.3.0.** Works on Windows. On a Mac it builds and passes the automatic check, but nobody has used it
-there with real Claude yet.
+**Version 0.4.0.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 has not been built
+there yet. Nobody has used it on a Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
 
 Marks: **works** (tried on that system), **checked** (the automatic check passed there, with a stand-in for
-Claude), **built, not tried**.
+Claude), **built, not tried**, **not built yet**.
 
 ## Window
 
 | Feature | Windows | Mac |
 |---|---|---|
 | `armstrong` opens it from any folder, always the same way | works | built, not tried |
-| Only one window | works | built, not tried |
-| Typing the command again brings that window forward | built, not tried | built, not tried |
+| More windows: the button next to the gear, or Ctrl+Shift+N (Cmd+N on a Mac). Drag one to another screen or desktop | checked | not built yet |
+| The X of one of several windows closes its projects; they wait under + | checked | not built yet |
+| Close all windows: a button when there is more than one, or Ctrl+Shift+Q (Cmd+Q on a Mac). They all come back next time | checked | not built yet |
+| A window comes back on the virtual desktop it was on | works | not possible |
+| Typing the command again brings a window forward: one you can already see, or the one you used last | built, not tried | built, not tried |
 | Comes back with the same projects, tabs and layout, also after a crash | works | checked |
-| Warns before closing if Claude is working | works | checked |
+| Warns before closing if Claude is working, about the sessions that would stop | works | checked |
 | Version number at the top right | works | checked |
 | Gear at the top right, next to the version: Settings | works | checked |
 | Text size: Ctrl (Cmd on Mac) with +, - or 0 | works | built, not tried |
@@ -27,9 +30,11 @@ Claude), **built, not tried**.
 | Feature | Windows | Mac |
 |---|---|---|
 | A tab for each project folder | works | checked |
-| Hold Ctrl (Cmd on a Mac) to number the projects from left to right, and press 1 to 9 to go to one | works | built, not tried |
+| A project is open in one window only. Opening it in another goes to the window that has it | checked | not built yet |
+| Hold Ctrl (Cmd on a Mac) to number the projects from left to right, and press 1 to 9 to go to one. Each window counts its own | works | built, not tried |
 | Drag a project tab to another place in the row; the order comes back next time | works | built, not tried |
 | + lists your 10 most recent projects. Picking one brings it back with its settings, folders and tabs | works | checked |
+| The x next to a closed project takes it off that list. Choose Folder brings it back as it was | checked | not built yet |
 | Choose Folder, under that list, opens File Explorer's (or Finder's) folder window | built, not tried | built, not tried |
 | Opening a project brings up its most recent session; a new one only if it has none | works | checked |
 | Gear: starting plugins, MCP servers and skills for new sessions | works | built, not tried |
@@ -89,6 +94,15 @@ Claude), **built, not tried**.
 
 ## Changes
 
+- **0.4.0** (2026-12-18): more than one window. The new button next to the gear opens another Armstrong,
+  which you can drag to another screen or desktop. Each project is open in one window: opening it in
+  another takes you to the window that has it. To move one, close it here and open it there. Ctrl
+  with a number counts the projects of the window you are in. The X closes one window and its projects;
+  Close all windows closes everything and brings it all back next time.
+  The list behind + has an x next to each closed project, to take it off the list until you open it again.
+  Fixed: closing Armstrong just after it opened could leave a question to Claude running for a moment.
+  Fixed: after a crash, a session could say that it was open in another terminal, when Windows had given
+  its process number to a part of Windows.
 - **0.3.0** (2026-12-17): your MCP servers are in the left panel, under the plugins. Claude starts each one
   again for every session, used or not. Untick the ones a session does not need to save memory, or
   untick them behind a project's gear for all its new sessions.

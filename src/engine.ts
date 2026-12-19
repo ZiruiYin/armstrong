@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { Addon, Addons, Now, Saved, Selection, Session } from './model';
+import type { Addon, Addons, Now, Patch, Project, Saved, Selection, Session } from './model';
 
 export const isMac = navigator.userAgent.includes('Mac');
 
@@ -7,6 +7,8 @@ export const isMac = navigator.userAgent.includes('Mac');
 
 export interface Opening {
   screen: Saved | null;
+  /** How many windows there are. */
+  windows: number;
   home: string;
   platform: 'windows' | 'mac';
   claudeFound: boolean;
@@ -28,7 +30,11 @@ export interface Start {
 export interface Size { cols: number; rows: number }
 
 export const opening = () => invoke<Opening>('opening');
-export const save = (screen: Saved) => invoke<void>('save', { screen });
+export const save = (patch: Patch) => invoke<void>('save', { patch });
+/** Open a project in this window. Nothing comes back when another window has it: that one comes forward. */
+export const claimProject = (id: string) => invoke<Project | null>('claim_project', { id });
+export const newWindow = () => invoke<void>('new_window');
+export const closeWindow = () => invoke<void>('close_window');
 export const quit = (report?: string) => invoke<void>('quit', { report });
 
 export function tabOpen(tabId: string, cwd: string, size: Size, claude: Start | null, onData: (bytes: Uint8Array) => void): Promise<number> {

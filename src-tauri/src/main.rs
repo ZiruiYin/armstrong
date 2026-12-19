@@ -10,17 +10,17 @@ mod tabs;
 use claude::{addons, live, sessions, skills_folder, start::Start};
 use serde::Serialize;
 use serde_json::Value;
-use state::{Place, Saved};
+use state::{Claim, Patch, Place, Saved, Window};
+use std::collections::HashSet;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tabs::Tabs;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
 
@@ -28,14 +28,20 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Default)]
 struct Running(Mutex<live::Now>);
 
-/// Set once the screen can ask "Close anyway?". Before that, closing just closes.
+/// The windows that can ask "Close anyway?". Before that, closing just closes.
 #[derive(Default)]
-struct ScreenReady(AtomicBool);
+struct ScreenReady(Mutex<HashSet<String>>);
+
+/// The window you used last.
+#[derive(Default)]
+struct Front(Mutex<String>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Opening {
     screen: Option<Value>,
+    /// How many windows there are.
+    windows: usize,
     home: PathBuf,
     platform: &'static str,
     claude_found: bool,
@@ -47,10 +53,11 @@ struct Opening {
 }
 
 #[tauri::command(async)]
-fn opening(saved: State<Saved>, running: State<Running>, ready: State<ScreenReady>) -> Opening {
-    ready.0.store(true, Ordering::Relaxed);
+fn opening(window: WebviewWindow, saved: State<Saved>, running: State<Running>, ready: State<ScreenReady>) -> Opening {
+    ready.0.lock().unwrap().insert(window.label().into());
     Opening {
-        screen: saved.screen(),
+        screen: saved.screen(window.label()),
+        windows: saved.windows().len(),
         home: dirs::home_dir().unwrap_or_default(),
         platform: platform::NAME,
         claude_found: platform::claude_found(),
@@ -60,9 +67,59 @@ fn opening(saved: State<Saved>, running: State<Running>, ready: State<ScreenRead
     }
 }
 
+/// Tells every window but this one what changed.
+fn tell_others(app: &AppHandle, from: &str) -> impl FnOnce(&Patch) {
+    move |patch| {
+        let others = |to: &EventTarget| matches!(to, EventTarget::WebviewWindow { label } if label != from);
+        let _ = app.emit_filter("changed", patch, others);
+    }
+}
+
 #[tauri::command(async)]
-fn save(screen: Value, saved: State<Saved>) -> Result<(), String> {
-    saved.set_screen(screen)
+fn save(app: AppHandle, window: WebviewWindow, patch: Patch, saved: State<Saved>) -> Result<(), String> {
+    saved.change(window.label(), patch, tell_others(&app, window.label()))
+}
+
+/// Open a project in this window. If it is open in another one, that window comes forward and shows it.
+#[tauri::command(async)]
+fn claim_project(app: AppHandle, window: WebviewWindow, id: String, saved: State<Saved>) -> Result<Option<Value>, String> {
+    match saved.claim(window.label(), &id, tell_others(&app, window.label()))? {
+        Claim::Yours(project) => Ok(Some(project)),
+        Claim::Theirs(owner) => {
+            let _ = app.emit_to(&owner, "show-project", id);
+            if let Some(window) = app.get_webview_window(&owner) {
+                bring(&window);
+            }
+            Ok(None)
+        }
+    }
+}
+
+#[tauri::command(async)]
+fn new_window(app: AppHandle, window: WebviewWindow, saved: State<Saved>) -> Result<(), String> {
+    let new = saved.add_window(window.label(), tell_others(&app, ""))?;
+    match open_window(&app, &new) {
+        Ok(window) => to_front(&window),
+        Err(e) => {
+            saved.remove_window(&new.id, tell_others(&app, ""));
+            return Err(format!("Could not open a window: {e}"));
+        }
+    }
+    Ok(())
+}
+
+/// You are done with this window. Its sessions stop, and its projects wait under +. The last window
+/// is Armstrong itself: that one comes back as it was.
+#[tauri::command(async)]
+fn close_window(app: AppHandle, window: WebviewWindow) {
+    let label = window.label();
+    if !app.state::<Saved>().remove_window(label, tell_others(&app, label)) {
+        return quit(app, None);
+    }
+    let _ = window.hide();
+    app.state::<Tabs>().close_window(label);
+    app.state::<ScreenReady>().0.lock().unwrap().remove(label);
+    let _ = window.destroy();
 }
 
 #[derive(serde::Deserialize)]
@@ -74,6 +131,7 @@ struct Size {
 #[tauri::command(async)]
 fn tab_open(
     app: AppHandle,
+    window: WebviewWindow,
     tabs: State<Tabs>,
     saved: State<Saved>,
     tab_id: String,
@@ -86,7 +144,12 @@ fn tab_open(
         return Err(format!("The folder {cwd} is not there any more."));
     }
     let args = claude.map(|c| c.args(saved.dir())).transpose()?;
-    tabs.open(&app, tab_id, Path::new(&cwd), (size.cols, size.rows), args.as_deref(), screen)
+    let run = tabs.open(&app, window.label(), tab_id, Path::new(&cwd), (size.cols, size.rows), args.as_deref(), screen)?;
+    if !saved.has_window(window.label()) {
+        tabs.close_window(window.label()); // It closed while this was starting.
+        return Err("This window is closing.".into());
+    }
+    Ok(run)
 }
 
 // The next three only pass a note on, so they are quick enough for the main thread.
@@ -183,15 +246,18 @@ fn open_link(url: String) -> Result<(), String> {
     open::that_detached(url).map_err(|e| e.to_string())
 }
 
+/// Every window closes, and they all come back next time.
 #[tauri::command(async)]
 fn quit(app: AppHandle, report: Option<String>) {
     if let (Some(report), Some(file)) = (report, env::var_os("ARMSTRONG_CHECK")) {
         let _ = std::fs::write(file, report);
     }
-    app.state::<Saved>().save_place();
-    if let Some(window) = app.get_webview_window("main") {
+    note_desktops(&app);
+    app.state::<Saved>().save_places();
+    for window in app.webview_windows().values() {
         let _ = window.hide();
     }
+    platform::stop_asking();
     app.state::<Tabs>().close_all();
     app.exit(0);
 }
@@ -200,7 +266,7 @@ fn quit(app: AppHandle, report: Option<String>) {
 fn watch(app: AppHandle) {
     std::thread::spawn(move || {
         let mut watcher = live::Watcher::default();
-        loop {
+        for round in 1.. {
             let now = watcher.look(&app.state::<Tabs>().shells());
             let running = app.state::<Running>();
             let mut before = running.0.lock().unwrap();
@@ -209,7 +275,10 @@ fn watch(app: AppHandle) {
                 let _ = app.emit("running", now);
             }
             drop(before);
-            app.state::<Saved>().save_place();
+            if round % 10 == 0 {
+                note_desktops(&app);
+            }
+            app.state::<Saved>().save_places();
             std::thread::sleep(Duration::from_millis(500));
         }
     });
@@ -221,7 +290,7 @@ fn note_place(window: &WebviewWindow) {
         return;
     }
     let maximized = window.is_maximized().unwrap_or(false);
-    let before = saved.place();
+    let before = saved.place(window.label());
     let place = match (maximized, before) {
         // Keep the size it had before, to go back to.
         (true, Some(p)) => Place { maximized, ..p },
@@ -230,7 +299,14 @@ fn note_place(window: &WebviewWindow) {
             Place { x: at.x, y: at.y, width: size.width, height: size.height, maximized }
         }
     };
-    saved.set_place(place);
+    saved.set_place(window.label(), place);
+}
+
+/// Windows does not say when a window goes to another virtual desktop, so this looks.
+fn note_desktops(app: &AppHandle) {
+    for (label, window) in app.webview_windows() {
+        app.state::<Saved>().set_desktop(&label, platform::desktop_of(&window));
+    }
 }
 
 /// Tests stay out of the way of whoever is using this computer: off the screen, and never in front.
@@ -244,8 +320,52 @@ fn to_front(window: &WebviewWindow) {
     }
 }
 
-fn open_window(app: &tauri::App) -> tauri::Result<()> {
-    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+fn bring(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    to_front(window);
+}
+
+/// `armstrong` was typed again: a window that you can already see, or else the one you used last.
+fn bring_one(app: &AppHandle) {
+    let windows = app.webview_windows();
+    let last = windows.get(&*app.state::<Front>().0.lock().unwrap());
+    let here = |w: &&WebviewWindow| platform::on_this_desktop(w);
+    if let Some(window) = last.filter(here).or_else(|| windows.values().find(here)).or(last).or_else(|| windows.values().next()) {
+        bring(window);
+    }
+}
+
+/// Ask the window you used last to close them all. On a Mac, this is Quit in the menu bar.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn ask_to_quit(app: &AppHandle) {
+    let last = app.state::<Front>().0.lock().unwrap().clone();
+    if app.state::<ScreenReady>().0.lock().unwrap().contains(&last) {
+        let _ = app.emit_to(last, "quit-asked", ());
+    } else {
+        let app = app.clone();
+        std::thread::spawn(move || quit(app, None));
+    }
+}
+
+/// Everything that was open last time.
+fn open_windows(app: &AppHandle) -> tauri::Result<()> {
+    let mut opened = Vec::new();
+    for saved in app.state::<Saved>().windows() {
+        let window = open_window(app, &saved)?;
+        let left = saved.desktop.is_some_and(|desktop| platform::to_desktop(&window, &desktop));
+        opened.push((left, window));
+    }
+    // In front comes one that stays on the desktop you are on, if there is one.
+    opened.sort_by_key(|(left, _)| *left);
+    if let Some((_, window)) = opened.first() {
+        to_front(window);
+    }
+    Ok(())
+}
+
+fn open_window(app: &AppHandle, saved: &Window) -> tauri::Result<WebviewWindow> {
+    let window = WebviewWindowBuilder::new(app, &saved.id, WebviewUrl::default())
         .title("Armstrong")
         .inner_size(1280.0, 840.0)
         .min_inner_size(640.0, 420.0)
@@ -257,7 +377,7 @@ fn open_window(app: &tauri::App) -> tauri::Result<()> {
     if away() {
         let _ = window.set_skip_taskbar(true);
         window.set_position(PhysicalPosition::new(-20_000, -20_000))?;
-    } else if let Some(p) = app.state::<Saved>().place() {
+    } else if let Some(p) = saved.place {
         // Only where a screen still is: the second one may be unplugged by now.
         let seen = window.available_monitors()?.iter().any(|m| {
             let (at, size) = (m.position(), m.size());
@@ -273,52 +393,54 @@ fn open_window(app: &tauri::App) -> tauri::Result<()> {
         }
     }
     window.show()?;
-    to_front(&window);
     let own = window.clone();
     window.on_window_event(move |event| match event {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => note_place(&own),
+        WindowEvent::Focused(true) => *own.state::<Front>().0.lock().unwrap() = own.label().into(),
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
-            if own.state::<ScreenReady>().0.load(Ordering::Relaxed) {
-                let _ = own.emit("close-asked", ());
+            if own.state::<ScreenReady>().0.lock().unwrap().contains(own.label()) {
+                let _ = own.emit_to(own.label(), "close-asked", ());
             } else {
-                let app = own.app_handle().clone();
-                std::thread::spawn(move || quit(app, None));
+                let own = own.clone();
+                std::thread::spawn(move || close_window(own.app_handle().clone(), own));
             }
         }
         _ => {}
     });
-    Ok(())
+    Ok(window)
 }
 
 fn main() {
     let test_dir = env::var_os("ARMSTRONG_DATA_DIR").map(PathBuf::from);
     let mut app = tauri::Builder::default();
     if test_dir.is_none() {
-        // Must come first: a second Armstrong only brings the first one forward.
+        // Must come first: a second Armstrong only brings the first one forward. All windows belong to
+        // one program, so that they agree on what is open where.
         app = app.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                to_front(&window);
-            }
+            let app = app.clone();
+            std::thread::spawn(move || bring_one(&app));
         }));
     }
     app.plugin(tauri_plugin_dialog::init())
         .manage(Tabs::default())
         .manage(Running::default())
         .manage(ScreenReady::default())
+        .manage(Front::default())
         .setup(move |app| {
             let dir = test_dir.unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("Armstrong"));
             app.manage(Saved::open(dir));
             platform::menu(app)?;
-            open_window(app)?;
+            open_windows(app.handle())?;
             watch(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             opening,
             save,
+            claim_project,
+            new_window,
+            close_window,
             tab_open,
             tab_write,
             tab_drawn,

@@ -106,16 +106,14 @@ export function Settings({ s, onClose }: { s: State; onClose: () => void }) {
   );
 }
 
-/** Each question has a terminal of its own, so that closing one never closes the next. */
-let questions = 0;
-
 /**
  * Claude asks whether you trust a folder before it uses the skills in it. Asked in a session, it would
  * ask again in every session. Asked by a Claude inside the folder, the answer lasts. So here is one.
  */
 function Trust({ s, path, wayIn, onYes, onClose }: { s: State; path: string; wayIn: string; onYes: () => void; onClose: () => void }) {
   const host = useRef<HTMLDivElement>(null);
-  const [tabId, setTabId] = useState(() => `trust-${++questions}`);
+  // Each question has a terminal of its own, so that closing one never closes the next.
+  const [tabId, setTabId] = useState(() => `trust-${uid()}`);
   const [trouble, setTrouble] = useState<string | null>(null);
   const yes = useRef(onYes);
   yes.current = onYes;
@@ -150,7 +148,7 @@ function Trust({ s, path, wayIn, onYes, onClose }: { s: State; path: string; way
       <footer className="modal-foot">
         {trouble && <p className="push">{trouble}</p>}
         {!trouble && s.prompts.includes(tabId) && <p className="push late">Claude has stopped without a yes. The folder is not used.</p>}
-        {s.prompts.includes(tabId) && <button className="btn late" onClick={() => setTabId(`trust-${++questions}`)}>Ask again</button>}
+        {s.prompts.includes(tabId) && <button className="btn late" onClick={() => setTabId(`trust-${uid()}`)}>Ask again</button>}
         <button className="btn" onClick={onClose}>Cancel</button>
       </footer>
     </Modal>

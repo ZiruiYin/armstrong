@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.2.6, 2026-12-14. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.4.0, 2026-12-18. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -19,6 +19,8 @@ installer for other people, and any of canvas-ide's drawing features.
 | Topic | Decision |
 |---|---|
 | Window | Its own desktop window, a real `.exe`, no server and no browser |
+| More windows | As many as you like, all of one program. A project is open in one of them, and is not moved: close it here, open it there |
+| Closing one of several windows | You are done with it: its projects close. **Close all windows** brings every one back next time |
 | New session (+) | Claude, already started inside PowerShell. Leaving Claude leaves you at `PS C:\...>` |
 | Closing | Everything stops, like PowerShell. Armstrong warns first only if Claude is working |
 | Where you type `armstrong` | Makes no difference. It always opens the same way |
@@ -47,7 +49,7 @@ installer for other people, and any of canvas-ide's drawing features.
  │ Engine (Rust)                                 │
  │   tabs     one hidden Windows terminal each   │──► powershell.exe ──► claude.exe
  │   claude   sessions, live status, add-ons     │──► files in ~/.claude
- │   state    what was open last time            │──► %APPDATA%\Armstrong\state.json
+ │   state    what is open, in which window      │──► %APPDATA%\Armstrong\state.json
  └───────────────────────────────────────────────┘
 ```
 
@@ -70,7 +72,8 @@ your current setting (`"tui": "fullscreen"`).
 ### Opening
 1. `armstrong.exe` sits in `C:\Users\zirui\.local\bin`, which is already on your PATH. PowerShell
    gets its prompt back straight away.
-2. If Armstrong is already open, its window comes to the front. There is never a second one.
+2. If Armstrong is already open, a window comes to the front: one you can already see, or else the
+   one you used last. There is never a second Armstrong, only more windows of the same one.
 3. It gives its tabs your normal Windows environment, not the one of the PowerShell you typed in. So
    an active conda environment or a surrounding Claude session cannot leak in.
 4. First time ever: one project, your home folder. After that: what was open last time.
@@ -83,9 +86,27 @@ Claudes at once. Starting a tab resumes its conversation and sends nothing to Cl
 What cannot come back: a half-finished reply, text you typed but did not send, and other commands
 that were running, such as a dev server.
 
+### Windows
+- The button next to the gear, or `Ctrl+Shift+N`, opens another window. It has no project yet, and starts
+  with the panels and text size of the window it came from.
+- A project is open in one window at most. Opening it in another brings the window that has it forward,
+  and shows it there. There is no moving: close it in one window, then open it with + in the other.
+- The X of one of several windows means that you are done with it. Its sessions stop, its projects close
+  and wait under +, and the window does not come back. It asks first if Claude is working there.
+- The last window is Armstrong itself: it comes back as it was. So does every window after **Close all
+  windows**, which is a button as long as there is more than one, or `Ctrl+Shift+Q`.
+- Windows come back where they were, also on the virtual desktop they were on. If that desktop is gone,
+  they open on the one you are looking at.
+- How they agree: there is one program, and its Rust side (`state.rs`) has what is open. Each window draws
+  from a copy. It sends what it changed, the Rust side writes that down and tells the other windows. To open
+  a project, a window has to ask, and only one can get a yes. What it then changes in that project is
+  only accepted from that window.
+
 ### Projects
 - **+** lists the 10 projects you went to last, open ones too. Under them, **Choose Folder** opens the
   system's folder window. With fewer than 10, it lists the ones there are.
+- The x next to a closed project takes it off that list. Nothing is thrown away: opening the folder again
+  with Choose Folder brings the project back as it was, and puts it on the list. An open one has no x.
 - A project from the list comes back as you left it: starting ticks, folders and tabs. Nothing is asked.
   Only a folder that is new to Armstrong asks which plugins, MCP servers and skills its new sessions
   start with.
@@ -93,7 +114,7 @@ that were running, such as a dev server.
   A folder without sessions gets a new one. Going back to a project that is still open shows the tab
   you left it on.
 - Hold Ctrl (Cmd on a Mac) and the folder on each project tab turns into its number, from left to right,
-  up to 9. Press the number to go there. The numbers wait 0.2 seconds, so Ctrl+C does not make them flash;
+  up to 9. Each window counts its own projects. Press the number to go there. The numbers wait 0.2 seconds, so Ctrl+C does not make them flash;
   a number works at once. Ctrl with a number never reaches Claude: a terminal reads Ctrl+3 as Escape.
 - If that session is open in another terminal, the tab says so, as it always does.
 
@@ -208,7 +229,8 @@ that were running, such as a dev server.
 | Order by most used | Usage counts in `~/.claude.json` | **No** |
 
 A Claude that was killed leaves its file in `~/.claude/sessions/`, and its process number can go to another
-program. So a file only counts when that program was already running at the file's `startedAt`.
+program. So a file only counts when that program was already running at the file's `startedAt`. Windows does
+not say when its own programs began; those only count when they are called `claude` or `node`.
 
 A session with no messages has no file yet, so it cannot be resumed. Armstrong starts it again with
 the same id.
@@ -229,15 +251,18 @@ The previous copy is kept, and used if the file is damaged.
 ```jsonc
 {
   "version": 1,
-  "window": { "x": 80, "y": 60, "width": 1672, "height": 1128, "maximized": false },
+  "windows": [{
+    "id": "main", // later ones have a long random name
+    "place": { "x": 80, "y": 60, "width": 1672, "height": 1128, "maximized": false },
+    "desktop": "<id of the virtual desktop>",
+    "view": { "panels": { "left": true, "right": false }, "fontSize": 13, "activeProject": "p1" }
+  }],
   "screen": {
-    "panels": { "left": true, "right": false },
-    "fontSize": 13,
     "pluginFolders": ["C:\\path\\to\\doppelganger"],
     "skillsFolder": "C:\\path\\to\\skills", // only when it is not Claude's own
-    "activeProject": "p1",
     "projects": [{
-      "id": "p1", "name": "zirui", "path": "C:\\Users\\zirui", "open": true,
+      "id": "p1", "name": "zirui", "path": "C:\\Users\\zirui", "open": true, "window": "main",
+      "unlisted": false, // true: not on the list behind +
       "defaults": { "skills": { "fireworks-tech-graph": true }, "plugins": {}, "folders": {}, "servers": {} },
       "tabs": [{ "id": "t1", "sessionId": "<session id>" }], "activeTab": "t1",
       "folders": [{ "id": "f1", "name": "Research", "open": true, "sessions": ["<session id>"] }]
@@ -246,6 +271,9 @@ The previous copy is kept, and used if the file is damaged.
   }
 }
 ```
+
+The file also has `window`, and the first window's view inside `screen`. Those are for 0.3.0 and older, so that
+you can go back to them. They show every open project in their one window.
 
 An add-on missing from a session's list follows your normal Claude settings. Conversations are never
 copied here. They stay where Claude keeps them.
@@ -265,8 +293,8 @@ copied here. They stay where Claude keeps them.
 
 **By itself, every time** (`npm test`, then `npm run test:app`). The second one opens the real window
 off the screen, twice, with a stand-in for Claude, and uses it: tabs, titles, renaming, fast typing,
-dragging, Save Selection, the closing question, and everything coming back. It also checks that nothing
-keeps running. `test/sessions.mjs` compares our list with Claude's own SDK: no differences in 116
+dragging, Save Selection, the closing question, a second window, and everything coming back. It also checks
+that nothing keeps running. `test/sessions.mjs` compares our list with Claude's own SDK: no differences in 116
 folders on this computer.
 
 **By hand, with real Claude Code 2.1.345 on Windows:** a new line and Chinese letters, a real reply,
@@ -289,6 +317,8 @@ Everything not listed here is the same code and behaves the same.
 | What you install | `armstrong.exe` in `~\.local\bin` | `Armstrong.app` in Applications, and a small `armstrong` command that opens it |
 | New, close, next tab | `Ctrl+Shift+T`, `Ctrl+Shift+W`, `Ctrl+Tab` | `Cmd+T`, `Cmd+W`, `Ctrl+Tab` |
 | Go to a project | `Ctrl+1` to `Ctrl+9` | `Cmd+1` to `Cmd+9` |
+| New window, close all windows | `Ctrl+Shift+N`, `Ctrl+Shift+Q` | `Cmd+N`, `Cmd+Q` |
+| Virtual desktops | Windows go back to theirs | macOS has no way to ask for that |
 | Copy and paste | `Ctrl+C` with text selected, `Ctrl+V` | `Cmd+C`, `Cmd+V` |
 | Paste an image | `Alt+V` | `Ctrl+V` |
 | Option key | Not applicable | Acts as Meta, which Claude's shortcuts need |

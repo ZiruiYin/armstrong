@@ -10,8 +10,39 @@ mod macos;
 #[cfg(not(windows))]
 pub use macos::*;
 
+use crate::procs::{Procs, end_now};
 use std::env;
 use std::ffi::OsString;
+use std::io;
+use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
+
+/// Questions to Claude that have no answer yet, by process number. Nothing once Armstrong is closing.
+static ASKING: Mutex<Option<Vec<u32>>> = Mutex::new(Some(Vec::new()));
+
+/// Run this and return what it printed.
+fn answer_of(cmd: &mut Command) -> io::Result<Output> {
+    let child = {
+        let mut asking = ASKING.lock().unwrap();
+        let Some(asking) = asking.as_mut() else { return Err(io::Error::other("Armstrong is closing.")) };
+        let child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        asking.push(child.id());
+        child
+    };
+    let pid = child.id();
+    let answer = child.wait_with_output();
+    if let Some(asking) = ASKING.lock().unwrap().as_mut() {
+        asking.retain(|&p| p != pid);
+    }
+    answer
+}
+
+/// Armstrong is closing: nobody waits for these answers any more, and nothing may ask again.
+pub fn stop_asking() {
+    let Some(asked) = ASKING.lock().unwrap().take().filter(|a| !a.is_empty()) else { return };
+    let procs = Procs::now();
+    end_now(&asked.iter().flat_map(|&pid| procs.family(pid)).collect::<Vec<_>>());
+}
 
 /// What every tab is told about the terminal it runs in.
 fn terminal_env() -> Vec<(OsString, OsString)> {

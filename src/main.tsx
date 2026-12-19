@@ -1,3 +1,4 @@
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
@@ -25,7 +26,9 @@ const root = createRoot(document.getElementById('root')!);
 open().then(
   async (start) => {
     root.render(<Boundary><App /></Boundary>);
-    if (start.check) void (await import('./check')).run(start.check, !start.screen);
+    if (!start.check) return;
+    const check = await import('./check');
+    void (getCurrentWebviewWindow().label === 'main' ? check.run(start.check, !start.screen) : check.help());
   },
   (e: unknown) => root.render(<div className="no-project"><p>Armstrong could not open: {String(e)}</p></div>),
 );

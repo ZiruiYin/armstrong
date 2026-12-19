@@ -199,6 +199,10 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .menu.wide svg, .menu.wide .count { flex: none; }
 .recent { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .recent small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--soft); font-size: 12px; }
+.menu-row { display: flex; align-items: center; }
+.menu-row:hover { background: var(--hover); }
+.menu-row > [role=menuitem] { flex: 1; min-width: 0; }
+.menu.wide .menu-row .icon-btn { width: 24px; height: 24px; margin-right: 5px; padding: 0; justify-content: center; }
 .menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .danger-text { color: var(--danger); }
 

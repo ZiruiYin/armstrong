@@ -58,8 +58,12 @@ export interface Project {
   path: string;
   /** A closed project is kept as it was, and comes back from the list behind +. */
   open: boolean;
+  /** The window it is open in. */
+  window?: string | null;
   /** When you last went to it. */
   usedAt?: number;
+  /** Taken off the list of recent projects. Opening it puts it back. */
+  unlisted?: boolean;
   defaults: Selection;
   tabs: Tab[];
   activeTab: string | null;
@@ -76,7 +80,7 @@ export interface Known {
   addons?: Selection;
 }
 
-/** Everything that comes back next time. */
+/** Everything that comes back next time. Panels, text size and `activeProject` are this window's own. */
 export interface Saved {
   panels: { left: boolean; right: boolean };
   fontSize: number;
@@ -86,6 +90,68 @@ export interface Saved {
   skillsFolder?: string;
   projects: Project[];
   sessions: Record<string, Known>;
+}
+
+/** What changed, for the other windows and for the file. Only the parts that are different. */
+export interface Patch {
+  view?: Pick<Saved, 'panels' | 'fontSize' | 'activeProject'>;
+  /** Null takes one away. */
+  shared?: { pluginFolders?: string[]; skillsFolder?: string | null };
+  /** The changed fields of each changed project, and all fields of a new one. */
+  projects?: (Partial<Project> & { id: string })[];
+  /** The projects of one window, from left to right. */
+  order?: string[];
+  gone?: string[];
+  /** Whole sessions. Null takes one away. */
+  sessions?: Record<string, Known | null>;
+  /** How many windows there are now. */
+  windows?: number;
+}
+
+/** Everything here is replaced and never changed in place, so what is the same object is the same. */
+export function difference(from: Saved, to: Saved, isHere: (p: Project) => boolean): Patch | null {
+  const patch: Patch = {};
+  const { panels, fontSize, activeProject } = to;
+  if (panels !== from.panels || fontSize !== from.fontSize || activeProject !== from.activeProject) patch.view = { panels, fontSize, activeProject };
+  if (to.pluginFolders !== from.pluginFolders) patch.shared = { pluginFolders: to.pluginFolders };
+  if (to.skillsFolder !== from.skillsFolder) patch.shared = { ...patch.shared, skillsFolder: to.skillsFolder ?? null };
+  if (to.projects !== from.projects) {
+    patch.projects = to.projects.flatMap((p) => {
+      const before = from.projects.find((x) => x.id === p.id);
+      if (!before) return [p];
+      const fields = Object.entries(p).filter(([key, value]) => before[key as keyof Project] !== value);
+      return fields.length ? [{ ...Object.fromEntries(fields), id: p.id }] : [];
+    });
+    patch.order = to.projects.filter(isHere).map((p) => p.id);
+    patch.gone = from.projects.filter((p) => !to.projects.some((x) => x.id === p.id)).map((p) => p.id);
+  }
+  if (to.sessions !== from.sessions) {
+    const changed = Object.entries(to.sessions).filter(([id, known]) => from.sessions[id] !== known);
+    const gone = Object.keys(from.sessions).filter((id) => !to.sessions[id]).map((id) => [id, null]);
+    patch.sessions = Object.fromEntries([...changed, ...gone]);
+  }
+  return Object.keys(patch).length ? patch : null;
+}
+
+/** The same as `apply` in `state.rs`. */
+export function apply(s: Saved, { view, shared, projects = [], order = [], gone = [], sessions = {} }: Patch): Saved {
+  const next: Saved = { ...s, ...view };
+  if (shared?.pluginFolders) next.pluginFolders = shared.pluginFolders;
+  if (shared && 'skillsFolder' in shared) next.skillsFolder = shared.skillsFolder ?? undefined;
+  if (projects.length || order.length || gone.length) {
+    const all = s.projects.filter((p) => !gone.includes(p.id)).map((p) => {
+      const changed = projects.find((x) => x.id === p.id);
+      return changed ? { ...p, ...changed } : p;
+    });
+    for (const p of projects) if (!s.projects.some((x) => x.id === p.id)) all.push(p as Project);
+    // They change places among themselves. The other projects stay where they are.
+    const sorted = order.flatMap((id) => all.find((p) => p.id === id) ?? []);
+    next.projects = all.map((p) => (order.includes(p.id) ? sorted.shift()! : p));
+  }
+  if (Object.keys(sessions).length) {
+    next.sessions = Object.fromEntries(Object.entries({ ...s.sessions, ...sessions }).filter((e): e is [string, Known] => e[1] !== null));
+  }
+  return next;
 }
 
 export type Status = 'new' | 'working' | 'waiting' | 'finished' | 'off';
@@ -117,7 +183,7 @@ export function moved<T extends { id: string }>(list: T[], id: string, to: numbe
 
 /** The projects you went to last, open or not. */
 export const recentProjects = (projects: Project[], most = 10): Project[] =>
-  [...projects].reverse().sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0)).slice(0, most);
+  projects.filter((p) => p.open || !p.unlisted).reverse().sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0)).slice(0, most);
 
 /** The first time Armstrong opens: one project, at your home folder. */
 export function firstTime(home: string): Saved {
@@ -151,9 +217,10 @@ export const combine = (under: Selection | undefined, over: Selection | undefine
 });
 
 /** What an older Armstrong saved, with the kinds of add-on that it did not know yet. */
+export const projectUpToDate = (p: Project): Project => ({ ...p, defaults: combine(p.defaults, undefined) });
 export const upToDate = (saved: Saved): Saved => ({
   ...saved,
-  projects: saved.projects.map((p) => ({ ...p, defaults: combine(p.defaults, undefined) })),
+  projects: saved.projects.map(projectUpToDate),
   sessions: Object.fromEntries(Object.entries(saved.sessions).map(([id, k]) => [id, k.addons ? { ...k, addons: combine(k.addons, undefined) } : k])),
 });
 

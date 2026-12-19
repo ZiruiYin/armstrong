@@ -1,10 +1,10 @@
 import { getVersion } from '@tauri-apps/api/app';
-import { listen } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { useSyncExternalStore } from 'react';
 import * as engine from './engine';
 import {
-  combine, firstTime, folderName, moved, newProject, nothing, samePath, uid, upToDate,
-  type Addon, type AddonKind, type Addons, type Folder, type Known, type Live, type Now, type Project, type Saved, type Selection, type Session, type Status, type Tab,
+  apply, combine, difference, firstTime, folderName, moved, newProject, nothing, projectUpToDate, samePath, uid, upToDate,
+  type Addon, type AddonKind, type Addons, type Folder, type Known, type Live, type Now, type Patch, type Project, type Saved, type Selection, type Session, type Status, type Tab,
 } from './model';
 import { allScreens, dropScreen, findScreen, screenFor } from './terminals';
 
@@ -30,6 +30,8 @@ export interface Question {
 
 export interface State {
   saved: Saved;
+  /** How many windows Armstrong has. */
+  windows: number;
   home: string;
   version: string;
   claudeFound: boolean;
@@ -54,6 +56,8 @@ let state: State | null = null;
 const listeners = new Set<() => void>();
 let saving: ReturnType<typeof setTimeout> | undefined;
 
+const here = getCurrentWebviewWindow();
+
 export const now = (): State => {
   if (!state) throw new Error('Armstrong has not opened yet');
   return state;
@@ -72,9 +76,38 @@ function set(next: Partial<State>): void {
   listeners.forEach((fn) => fn());
 }
 
-async function saveNow(): Promise<void> {
+/** What the Rust side has. It tells the other windows what changed here, and this one what changed there. */
+let sent: Saved;
+let sending: Promise<void> = Promise.resolve();
+
+export function saveNow(): Promise<void> {
   clearTimeout(saving);
-  await engine.save(now().saved).catch((e: unknown) => notice(String(e)));
+  const { saved } = now();
+  const patch = difference(sent, saved, isHere);
+  if (patch) {
+    sent = saved;
+    // One after the other, so that they arrive in order.
+    sending = sending.then(() => engine.save(patch)).catch((e: unknown) => notice(String(e)));
+  }
+  return sending;
+}
+
+/** Something changed outside this window. What was changed here and not sent yet stays. */
+function take(patch: Patch): void {
+  const unsent = difference(sent, now().saved, isHere);
+  sent = apply(sent, patch);
+  set({ saved: unsent ? apply(sent, unsent) : sent, windows: patch.windows ?? now().windows });
+}
+
+function onChanged(patch: Patch): void {
+  // A project that is open here only changes here, so this is late news from the window it was in before.
+  // Except for a plugin folder that was dropped: that leaves the defaults of every project.
+  const projects = patch.projects?.flatMap((p) => {
+    const mine = now().saved.projects.some((x) => x.id === p.id && isHere(x));
+    return !mine ? [p] : p.defaults ? [{ id: p.id, defaults: p.defaults }] : [];
+  });
+  take({ ...patch, projects });
+  if (Object.keys(patch.shared ?? {}).length) void refreshAddons(true);
 }
 
 export const notice = (text: string | null): void => set({ notice: text });
@@ -102,8 +135,12 @@ const setRun = (tabId: string, run: Run | null): void =>
 
 /* ---------- Questions about now ---------- */
 
+/** Open in this window. A project is never open in two. */
+export const isHere = (p: Project): boolean => p.open && p.window === here.label;
+export const isAway = (p: Project): boolean => p.open && p.window !== here.label;
+export const projectsHere = (s: State): Project[] => s.saved.projects.filter(isHere);
 export const activeProject = (s: State): Project | undefined =>
-  s.saved.projects.find((p) => p.id === s.saved.activeProject && p.open);
+  s.saved.projects.find((p) => p.id === s.saved.activeProject && isHere(p));
 export const activeTab = (p: Project | undefined): Tab | undefined => p?.tabs.find((t) => t.id === p.activeTab);
 const homeOf = (tabId: string): { project: Project; tab: Tab } | undefined => {
   for (const project of now().saved.projects) {
@@ -220,11 +257,11 @@ export const showTab = (projectId: string, tabId: string): void => changeProject
 export const moveTab = (projectId: string, tabId: string, to: number): void =>
   changeProject(projectId, (p) => ({ ...p, tabs: moved(p.tabs, tabId, to) }));
 
-/** `to` counts the open projects only. The closed ones stay where they are in the list. */
+/** `to` counts the projects in this window only. The others stay where they are in the list. */
 export const moveProject = (id: string, to: number): void =>
   change((s) => {
-    const open = moved(s.projects.filter((p) => p.open), id, to);
-    return { ...s, projects: s.projects.map((p) => (p.open ? open.shift()! : p)) };
+    const open = moved(s.projects.filter(isHere), id, to);
+    return { ...s, projects: s.projects.map((p) => (isHere(p) ? open.shift()! : p)) };
   });
 
 export function openSession(projectId: string, sessionId: string): void {
@@ -273,24 +310,39 @@ const projectOf = (id: string): Project | undefined => now().saved.projects.find
 /** Counts visits, so that of two quick clicks the last one wins. */
 let visits = 0;
 
+/** Ask for a project that is not open here. No means that another window has it, and that one comes forward. */
+async function claim(id: string): Promise<boolean> {
+  await saveNow(); // It may be new.
+  try {
+    const project = await engine.claimProject(id);
+    if (project) take({ projects: [projectUpToDate(project)] });
+    return !!project;
+  } catch (e) {
+    notice(String(e));
+    return false;
+  }
+}
+
 /**
  * Go to a project, and open it if it was closed. When it opens, or has no tab, its most recent
- * session comes up. A new session is only for a folder that has none.
+ * session comes up. A new session is only for a folder that has none. A project that is open in another
+ * window is shown there.
  */
 export async function showProject(id: string): Promise<void> {
   const visit = ++visits;
   let project = projectOf(id);
   if (!project) return;
-  let latest: string | undefined;
-  if (!project.open || !project.tabs.length) {
-    const [list] = await Promise.all([refreshList(project), refreshMissing([project.path])]);
-    latest = list[0]?.id;
-    project = projectOf(id);
-    if (visit !== visits || !project) return;
-  }
-  const opening = !project.open;
-  changeProject(id, (p) => ({ ...p, open: true, usedAt: Date.now() }));
-  change((s) => ({ ...s, activeProject: id }));
+  const opening = !isHere(project);
+  const away = isAway(project);
+  const look = async (p: Project) => (await Promise.all([refreshList(p), refreshMissing([p.path])]))[0][0]?.id;
+  let latest = !away && (opening || !project.tabs.length) ? await look(project) : undefined;
+  if (visit !== visits) return;
+  if (opening && !(await claim(id))) return;
+  if (away) latest = await look(project); // That window closed it just now.
+  project = projectOf(id);
+  if (!project) return;
+  changeProject(id, (p) => ({ ...p, usedAt: Date.now(), unlisted: false }));
+  if (visit === visits) change((s) => ({ ...s, activeProject: id }));
   if (!now().missing.includes(project.path)) {
     if (latest) openSession(id, latest);
     else if (opening && !project.tabs.length) newSession(id);
@@ -299,6 +351,9 @@ export async function showProject(id: string): Promise<void> {
 }
 
 export async function addProject(path: string, defaults: Selection): Promise<void> {
+  // Another window may have added it while this one was asking.
+  const known = now().saved.projects.find((p) => samePath(p.path, path));
+  if (known) return showProject(known.id);
   const project = newProject(path, defaults);
   change((s) => ({ ...s, projects: [...s.projects, project] }));
   await showProject(project.id);
@@ -322,17 +377,21 @@ export async function closeProject(id: string): Promise<void> {
     title: 'Claude is still working', yes: 'Stop and close', no: 'Keep it open', danger: true,
     text: `${busy === 1 ? 'One session' : `${busy} sessions`} in ${project.name} ${busy === 1 ? 'is' : 'are'} in the middle of a reply. Closing the project cuts that off. The conversations are kept.`,
   }))) return;
-  const open = now().saved.projects.filter((p) => p.open);
+  const open = projectsHere(now());
   const at = open.findIndex((p) => p.id === id);
   const rest = open.filter((p) => p.id !== id);
   change((s) => ({
     ...s,
-    projects: s.projects.map((p) => (p.id === id ? { ...p, open: false } : p)),
+    projects: s.projects.map((p) => (p.id === id ? { ...p, open: false, window: null } : p)),
     activeProject: s.activeProject === id ? rest[Math.min(at, rest.length - 1)]?.id ?? null : s.activeProject,
   }));
+  void saveNow(); // At once: another window may want to open it.
   await Promise.all(project.tabs.map((t) => { endTab(t.id); return engine.tabClose(t.id).catch(() => undefined); }));
   void refresh();
 }
+
+/** Off the list behind +, until it is opened again. Its tabs, folders and settings are kept. */
+export const unlistProject = (id: string): void => changeProject(id, (p) => ({ ...p, unlisted: true }));
 
 export const setDefaults = (id: string, defaults: Selection): void => changeProject(id, (p) => ({ ...p, defaults }));
 
@@ -340,6 +399,8 @@ export const setDefaults = (id: string, defaults: Selection): void => changeProj
 export async function findFolder(id: string): Promise<void> {
   const path = await engine.pickFolder('Where is this project now?', now().home);
   if (!path) return;
+  // One folder is one project, or it could be open in two windows.
+  if (now().saved.projects.some((p) => p.id !== id && samePath(p.path, path))) return notice('That folder already has a project. You can open it with +.');
   changeProject(id, (p) => ({ ...p, path, name: folderName(path) }));
   await refreshMissing();
   await showProject(id);
@@ -347,7 +408,8 @@ export async function findFolder(id: string): Promise<void> {
 
 export function forgetProject(id: string): void {
   const rest = now().saved.projects.filter((p) => p.id !== id);
-  change((s) => ({ ...s, projects: rest, activeProject: rest.find((p) => p.open)?.id ?? null }));
+  change((s) => ({ ...s, projects: rest, activeProject: rest.find(isHere)?.id ?? null }));
+  void saveNow();
 }
 
 /* ---------- Sessions ---------- */
@@ -470,12 +532,12 @@ export async function addPluginFolder(): Promise<Addon | null> {
 
 /** Off the list, and off in every session and project that had it on. */
 export function dropPluginFolder(path: string): void {
-  const off = (c: Selection): Selection => ({ ...c, folders: without(c.folders, path) });
+  const off = (c: Selection): Selection => (path in c.folders ? { ...c, folders: without(c.folders, path) } : c);
   change((s) => ({
     ...s,
     pluginFolders: s.pluginFolders.filter((f) => f !== path),
-    projects: s.projects.map((p) => ({ ...p, defaults: off(p.defaults) })),
-    sessions: Object.fromEntries(Object.entries(s.sessions).map(([id, k]) => [id, k.addons ? { ...k, addons: off(k.addons) } : k])),
+    projects: s.projects.map((p) => (path in p.defaults.folders ? { ...p, defaults: off(p.defaults) } : p)),
+    sessions: Object.fromEntries(Object.entries(s.sessions).map(([id, k]) => [id, k.addons && path in k.addons.folders ? { ...k, addons: off(k.addons) } : k])),
   }));
   void refreshAddons(true);
 }
@@ -522,9 +584,9 @@ export async function refreshAddons(must = false): Promise<void> {
   if (addons && !same(addons, now().addons[project.id])) set({ addons: { ...now().addons, [project.id]: addons } });
 }
 
-/** Looks at the open projects, and at `also`: one that is about to open. */
+/** Looks at the projects in this window, and at `also`: one that is about to open. */
 async function refreshMissing(also: string[] = []): Promise<void> {
-  const missing = await engine.missing([...now().saved.projects.filter((p) => p.open).map((p) => p.path), ...also]).catch(() => now().missing);
+  const missing = await engine.missing([...projectsHere(now()).map((p) => p.path), ...also]).catch(() => now().missing);
   if (!same(missing, now().missing)) set({ missing });
 }
 
@@ -563,30 +625,57 @@ function onEnded({ tabId, run }: { tabId: string; run: number }): void {
   if (findScreen(tabId)?.isRun(run)) void closeTab(tabId, true);
 }
 
-async function onCloseAsked(): Promise<void> {
+/* ---------- Windows ---------- */
+
+export async function newWindow(): Promise<void> {
+  await saveNow(); // The new one starts with this one's panels and text size.
+  await engine.newWindow().catch((e: unknown) => notice(String(e)));
+}
+
+/** Nothing is in the middle of a reply in these projects, or you said that it may stop. */
+async function mayStop(projects: Project[], yes: string, after: string): Promise<boolean> {
   const s = now();
-  const busy = s.saved.projects.filter((p) => p.open).flatMap((p) => p.tabs).filter((t) => isBusy(s, t));
-  if (busy.length && !(await ask({
-    title: 'Claude is still working', yes: 'Close Armstrong', no: 'Keep it open', danger: true,
-    text: `${busy.length === 1 ? `“${titleOf(s, busy[0]!.sessionId)}” is` : `${busy.length} sessions are`} in the middle of a reply. Closing cuts that off. Everything else comes back next time.`,
-  }))) return;
+  const busy = projects.flatMap((p) => p.tabs).filter((t) => isBusy(s, t));
+  return !busy.length || ask({
+    title: 'Claude is still working', yes, no: 'Keep it open', danger: true,
+    text: `${busy.length === 1 ? `“${titleOf(s, busy[0]!.sessionId)}” is` : `${busy.length} sessions are`} in the middle of a reply. Closing cuts that off. ${after}`,
+  });
+}
+
+/** All windows close, and all of them come back next time. */
+export async function closeAll(): Promise<void> {
+  if (!(await mayStop(now().saved.projects.filter((p) => p.open), 'Close Armstrong', 'Everything else comes back next time.'))) return;
   await saveNow();
   await engine.quit();
+}
+
+/** The X of this window. With other windows open you are done with this one. Alone, it is Armstrong itself. */
+async function onCloseAsked(): Promise<void> {
+  if (now().windows < 2) return closeAll();
+  if (!(await mayStop(projectsHere(now()), 'Close window', 'The conversations are kept.'))) return;
+  await saveNow();
+  await engine.closeWindow();
 }
 
 export async function open(): Promise<engine.Opening> {
   const [start, version] = await Promise.all([engine.opening(), getVersion()]);
   state = {
-    saved: start.screen ? upToDate(start.screen) : firstTime(start.home),
+    saved: start.screen ? upToDate(start.screen) : firstTime(start.home), windows: start.windows,
     home: start.home, version, claudeFound: start.claudeFound, skillsHome: start.skillsHome, running: start.running.live, prompts: start.running.prompts,
     runs: {}, lists: {}, addons: {}, ticks: {}, queued: [], missing: [], notice: null, question: null,
   };
-  await refreshMissing();
+  // The first time, the Rust side has nothing yet.
+  sent = start.screen ? state.saved : { ...state.saved, panels: { ...state.saved.panels }, pluginFolders: [], projects: [], sessions: {} };
+  // Only what is meant for this window, or for all of them.
   await Promise.all([
-    listen<Now>('running', (e) => onRunning(e.payload)),
-    listen<{ tabId: string; run: number }>('tab-ended', (e) => onEnded(e.payload)),
-    listen('close-asked', () => void onCloseAsked()),
+    here.listen<Patch>('changed', (e) => onChanged(e.payload)),
+    here.listen<string>('show-project', (e) => void showProject(e.payload)),
+    here.listen<Now>('running', (e) => onRunning(e.payload)),
+    here.listen<{ tabId: string; run: number }>('tab-ended', (e) => onEnded(e.payload)),
+    here.listen('close-asked', () => void onCloseAsked()),
+    here.listen('quit-asked', () => void closeAll()),
   ]);
+  await refreshMissing();
   if (!start.screen) await showProject(now().saved.activeProject!);
   listeners.forEach((fn) => fn());
   void refresh();

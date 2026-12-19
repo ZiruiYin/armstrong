@@ -1,4 +1,4 @@
-use super::{claude_word, from_claude, terminal_env};
+use super::{answer_of, claude_word, from_claude, terminal_env};
 use portable_pty::CommandBuilder;
 use std::env;
 use std::ffi::{OsString, c_void};
@@ -6,8 +6,15 @@ use std::os::windows::ffi::OsStringExt;
 use std::os::windows::process::CommandExt;
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::LazyLock;
+use tauri::WebviewWindow;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
+use windows::core::GUID;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::Security::{TOKEN_DUPLICATE, TOKEN_QUERY};
 use windows_sys::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
@@ -94,15 +101,15 @@ fn claude_line(args: &[String]) -> String {
 /// Run Claude without a window and return what it printed.
 pub fn run_claude(args: &[&str], cwd: &Path) -> io::Result<Output> {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    Command::new("powershell.exe")
-        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
-        .arg(format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8; {}", claude_line(&args)))
-        .current_dir(cwd)
-        .env_clear()
-        .envs(ENV.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
+    answer_of(
+        Command::new("powershell.exe")
+            .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
+            .arg(format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8; {}", claude_line(&args)))
+            .current_dir(cwd)
+            .env_clear()
+            .envs(ENV.iter().map(|(k, v)| (k, v)))
+            .creation_flags(CREATE_NO_WINDOW),
+    )
 }
 
 pub fn claude_found() -> bool {
@@ -122,6 +129,41 @@ pub fn link_folder(folder: &Path, link: &Path) -> io::Result<()> {
 pub fn can_link(folder: &Path) -> bool {
     let real = std::fs::canonicalize(folder).unwrap_or_default();
     !matches!(real.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::VerbatimUNC(..) | Prefix::UNC(..)))
+}
+
+/// Ask Windows about its virtual desktops. Nothing when it does not answer.
+fn desktops<T>(ask: impl FnOnce(&IVirtualDesktopManager, HWND) -> windows::core::Result<T>, window: &WebviewWindow) -> Option<T> {
+    let hwnd = window.hwnd().ok()?;
+    // SAFETY: plain calls to a documented Windows object, which is let go of before COM is.
+    unsafe {
+        let started = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let answer = CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER).and_then(|m| ask(&m, hwnd));
+        if started {
+            CoUninitialize();
+        }
+        answer.ok()
+    }
+}
+
+/// The virtual desktop that a window is on.
+pub fn desktop_of(window: &WebviewWindow) -> Option<String> {
+    // SAFETY: the window is ours.
+    let id = desktops(|m, hwnd| unsafe { m.GetWindowDesktopId(hwnd) }, window)?;
+    (id != GUID::zeroed()).then(|| uuid::Uuid::from_u128(id.to_u128()).to_string())
+}
+
+/// Put a window back on its virtual desktop. Says whether it left the one you are on. When that desktop
+/// is gone, the window stays here.
+pub fn to_desktop(window: &WebviewWindow, desktop: &str) -> bool {
+    let Ok(id) = uuid::Uuid::try_parse(desktop) else { return false };
+    let id = GUID::from_u128(id.as_u128());
+    // SAFETY: the window is ours, and `id` outlives the call.
+    desktops(|m, hwnd| unsafe { m.MoveWindowToDesktop(hwnd, &id) }, window).is_some() && !on_this_desktop(window)
+}
+
+pub fn on_this_desktop(window: &WebviewWindow) -> bool {
+    // SAFETY: the window is ours.
+    desktops(|m, hwnd| unsafe { m.IsWindowOnCurrentVirtualDesktop(hwnd) }, window).is_none_or(|yes| yes.as_bool())
 }
 
 /// Windows has no menu bar to set up.

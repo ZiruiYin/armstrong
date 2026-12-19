@@ -1,6 +1,7 @@
-import { emit } from '@tauri-apps/api/event';
+import { emit, emitTo } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import * as engine from './engine';
-import { ageBar, newProject, nothing, recentProjects, type Tab } from './model';
+import { ageBar, apply, difference, newProject, nothing, recentProjects, type Saved, type Tab } from './model';
 import * as store from './store';
 import { allScreens, findScreen, type Screen } from './terminals';
 
@@ -37,6 +38,12 @@ function fill(field: HTMLInputElement, text: string): void {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text);
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
+
+/** Ctrl, or Command on a Mac. */
+const main = engine.isMac ? 'Meta' : 'Control';
+const keyIs = (kind: string, key: string, held: boolean) => (document.activeElement ?? window).dispatchEvent(
+  new KeyboardEvent(kind, { key, ctrlKey: held && !engine.isMac, metaKey: held && engine.isMac, bubbles: true, cancelable: true }));
+const numbers = () => [...document.querySelectorAll('.project-tab kbd')].map((k) => k.textContent).join();
 
 /** Press, let the program ask for the mouse again, move, let go. The program must hear the move. */
 async function dragging(screen: Screen): Promise<void> {
@@ -241,9 +248,24 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   await store.addProject(`${folder}/project two`, nothing());
   await until('the most recent of the sessions that were there', () => project().name === 'project two' && shows('EARLIER said last'));
   if (project().tabs.length !== 1) throw new Error('It should open one session');
-  await store.closeProject(project().id);
+  const two = project();
+  await store.closeProject(two.id);
   await store.showProject(one);
   done('a new project opens on its most recent session');
+
+  press('Open project');
+  await until('the list with the closed project', () => items().length === 4);
+  if (document.querySelectorAll('.menu-row .icon-btn').length !== 1) throw new Error('Only a closed project can leave the list');
+  press('Remove project two from this list');
+  await until('the list without it', () => items().length === 3 && !items().some((x) => x.textContent!.includes('project two')));
+  items()[0]!.click();
+  await until('the list to close', () => !on('.menu') && project().id === one);
+  await store.addProject(`${folder}/project two`, nothing());
+  await until('the same project again', () => project().id === two.id && project().tabs[0]?.id === two.tabs[0]!.id && shows('EARLIER said last'));
+  await store.closeProject(two.id);
+  if (!recentProjects(store.now().saved.projects).some((p) => p.id === two.id)) throw new Error('Opening it should put it back on the list');
+  await store.showProject(one);
+  done('a project can leave the list, until it is opened again');
 
   store.openSession(project().id, id);
   const order = () => project().tabs.map((t) => t.id).join();
@@ -267,10 +289,6 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   done('drags session tabs and project tabs into another order');
 
   // Held for a moment, Ctrl (Command on a Mac) numbers the projects, and a number goes there.
-  const main = engine.isMac ? 'Meta' : 'Control';
-  const keyIs = (kind: string, key: string, held: boolean) => (document.activeElement ?? window).dispatchEvent(
-    new KeyboardEvent(kind, { key, ctrlKey: held && !engine.isMac, metaKey: held && engine.isMac, bubbles: true, cancelable: true }));
-  const numbers = () => [...document.querySelectorAll('.project-tab kbd')].map((k) => k.textContent).join();
   keyIs('keydown', main, true);
   keyIs('keydown', 'x', true);
   await wait(300);
@@ -379,19 +397,152 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   void store.saveSelection(tab()!);
   await until('that skill switched off by its folder name', () => shows('"tidy-up":"off"') && shows('GLOBAL tidy-up'));
   done('takes global skills from a folder you choose, once you have said that you trust it');
+  await twoWindows(done);
   await wait(600);
+}
+
+/** How another window looks. */
+interface Look {
+  label: string;
+  projects: string[];
+  /** The project it shows. */
+  front: string | null;
+  empty: boolean;
+  text: string;
+  status: string | null;
+  question: string | null;
+  numbers: string;
+  windows: number;
+  /** The folders of all projects, as this window knows them. */
+  folders: string[];
+  skillsFolder: string | null;
+}
+
+/** The second window in the check: it does what the first one asks, and says how it looks. */
+export async function help(): Promise<void> {
+  const here = getCurrentWebviewWindow();
+  await here.listen<{ what: string; about: string }>('check-ask', async ({ payload: { what, about } }) => {
+    if (what === 'show') await store.showProject(about);
+    if (what === 'type') type(about);
+    if (what === 'answer') store.now().question?.answer(about === 'yes');
+    if (what === 'hold') keyIs('keydown', main, true);
+    if (what === 'let go') keyIs('keyup', main, false);
+    const s = store.now();
+    const look: Look = {
+      label: here.label, projects: store.projectsHere(s).map((p) => p.id), front: project()?.id ?? null, empty: !!on('.no-project'),
+      text: text(), status: tab() ? status() : null, question: s.question?.title ?? null, numbers: numbers(), windows: s.windows,
+      folders: s.saved.projects.flatMap((p) => p.folders.map((f) => f.name)), skillsFolder: s.saved.skillsFolder ?? null,
+    };
+    await emitTo('main', 'check-look', look);
+  });
+}
+
+const ask = (what: string, about = '') => emit('check-ask', { what, about });
+
+/** Wait until the other window looks like this. */
+async function other(what: string, fn: (l: Look) => unknown): Promise<Look> {
+  let last: Look | null = null;
+  const stop = await getCurrentWebviewWindow().listen<Look>('check-look', (e) => { last = e.payload; });
+  try {
+    await until(`${what}, in the other window`, () => (void ask('look'), last && fn(last)));
+  } catch (e) {
+    throw new Error(`${String(e)}\nThe other window: ${JSON.stringify(last)}`);
+  } finally {
+    stop();
+  }
+  return last!;
+}
+
+async function twoWindows(done: (what: string) => void): Promise<void> {
+  // What one window sends makes the same of another one's copy.
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => ({ ...newProject(`/${id}`), id, open: id !== 'b' })) as [ReturnType<typeof newProject>, ReturnType<typeof newProject>, ReturnType<typeof newProject>];
+  const from: Saved = { ...store.now().saved, projects: [a, b, c], sessions: { x: { title: 'x' }, y: { title: 'y' } }, skillsFolder: '/s' };
+  const to: Saved = { ...from, fontSize: 20, projects: [{ ...c, activeTab: 't' }, b, newProject('/d')], sessions: { x: { title: 'z' }, w: { title: 'w' } }, skillsFolder: undefined };
+  const made = apply(from, JSON.parse(JSON.stringify(difference(from, to, (p) => p.open))) as object);
+  const plain = (s: Saved) => JSON.stringify({ ...s, projects: s.projects.map((p) => [p.id, p.activeTab]).sort(), sessions: Object.entries(s.sessions).sort() });
+  if (plain(made) !== plain(to) || difference(to, to, () => true)) throw new Error(`Wrong copy: ${plain(made)}, not ${plain(to)}`);
+
+  const one = project().id;
+  const home = store.projectsHere(store.now()).find((p) => p.id !== one)!.id;
+  if (on('[aria-label="Close all windows"]')) throw new Error('There is only one window to close');
+  press('New window');
+  await until('a second window', () => store.now().windows === 2 && on('[aria-label="Close all windows"]'));
+  const second = await other('no project yet', (l) => l.empty && !l.projects.length && l.windows === 2);
+  if (second.skillsFolder !== store.now().saved.skillsFolder) throw new Error('Both windows have the same settings');
+  done('opens another window, with no project yet');
+
+  await store.showProject(home);
+  await ask('show', one);
+  await until('the project, in the window where it is open', () => project().id === one);
+  await other('still no project', (l) => !l.projects.length);
+  done('a project that is open in one window is shown there, and not opened twice');
+
+  await store.closeProject(home);
+  await ask('show', home);
+  await other('the project that was closed here', (l) => l.projects.join() === home && l.front === home && l.text.includes('STAND-IN ready') && l.status === 'new');
+  if (store.projectsHere(store.now()).map((p) => p.id).join() !== one) throw new Error('It should be gone here');
+  press('Open project');
+  const item = () => [...document.querySelectorAll<HTMLElement>('.menu [role=menuitem]')].find((x) => x.textContent!.includes('Other window'));
+  await until('a word about the other window in the list', item);
+  item()!.click();
+  await wait(300);
+  if (project().id !== one || store.projectsHere(store.now()).length !== 1) throw new Error('It should stay in the other window');
+  done('a project that is closed in one window can be opened in another');
+
+  keyIs('keydown', main, true);
+  await ask('hold');
+  await until('one number here', () => numbers() === '1');
+  await other('one number', (l) => l.numbers === '1');
+  keyIs('keydown', '2', true);
+  await wait(100);
+  if (project().id !== one) throw new Error('The second project is in another window');
+  keyIs('keyup', main, false);
+  await ask('let go');
+  done('each window numbers its own projects');
+
+  const folder = project().folders[0]!;
+  store.changeFolder(one, folder.id, { name: 'Told around' });
+  await other('a change that was made here', (l) => l.folders.includes('Told around'));
+  store.changeFolder(one, folder.id, { name: folder.name });
+  done('a window hears what changes in another');
+
+  const closing = () => emitTo(second.label, 'close-asked'); // What its close button sends.
+  const sessions = store.now().saved.projects.find((p) => p.id === home)!.tabs.map((t) => t.sessionId);
+  await ask('type', 'work 3');
+  await other('working', (l) => l.status === 'working');
+  await closing();
+  await other('a question about closing', (l) => l.question === 'Claude is still working');
+  if (store.now().question) throw new Error('Only the window that closes should ask');
+  await ask('answer', 'no');
+  await other('the reply', (l) => !l.question && l.text.includes('ANSWER to work 3') && l.status === 'finished');
+  await closing();
+  await until('one window', () => store.now().windows === 1 && !on('[aria-label="Close all windows"]'));
+  if (store.now().saved.projects.find((p) => p.id === home)!.open) throw new Error('Its project should be closed');
+  await until('its program to stop', () => !store.now().running.some((l) => sessions.includes(l.sessionId)));
+  if (status() !== 'finished') throw new Error('The sessions here should go on');
+  done('closing one of two windows stops its own sessions only, and asks first');
+
+  // Left open, to come back next time.
+  press('New window');
+  await other('no project yet', (l) => l.empty && l.label !== second.label);
+  await ask('show', home);
+  await other('its conversation', (l) => l.front === home && l.text.includes('EARLIER work 3'));
 }
 
 async function second(done: (what: string) => void): Promise<void> {
   if (project().name !== 'project one' || project().tabs.length !== 2) throw new Error('The tabs are not back');
   if (project().tabs[0] !== tab()) throw new Error('The session tabs are not in the order they were dragged to');
-  if (store.now().saved.projects.find((p) => p.open) !== project()) throw new Error('The project tabs are not in the order they were dragged to');
+  if (store.projectsHere(store.now())[0] !== project()) throw new Error('The project tabs are not in the order they were dragged to');
   if (!store.now().saved.panels.right || project().folders[0]?.sessions.length !== 1) throw new Error('The panel or the folder is not back');
   await until('the same conversation', () => shows('STAND-IN ready: resumed') && shows('EARLIER hello') && shows('"write-tests":"off"') && shows('"serverName":"notes"') && shows('GLOBAL tidy-up'));
   if (title() !== 'My name') throw new Error(`The name is not back: ${title()}`);
   const others = Object.keys(store.now().runs).length;
   if (others !== 1) throw new Error(`${others} tabs started. Only the one on the screen should.`);
   done('brings back projects, tabs, names, folders, settings and the conversation');
+  if (store.now().windows !== 2 || store.projectsHere(store.now()).length !== 1) throw new Error('The second window is not back');
+  const home = store.now().saved.projects.find(store.isAway)!.id;
+  await other('its project and conversation', (l) => l.projects.join() === home && l.front === home && l.text.includes('EARLIER work 3'));
+  done('brings back every window with its own projects');
 }
 
 export async function run(folder: string, isFirst: boolean): Promise<void> {
@@ -403,6 +554,6 @@ export async function run(folder: string, isFirst: boolean): Promise<void> {
   } catch (e) {
     failed = e instanceof Error ? e.message : String(e);
   }
-  await engine.save(store.now().saved);
+  await store.saveNow();
   await engine.quit(JSON.stringify({ passed, failed }));
 }

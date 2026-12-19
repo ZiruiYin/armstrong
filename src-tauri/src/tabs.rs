@@ -7,9 +7,9 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread;
 use std::time::Duration;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -45,6 +45,8 @@ impl Flow {
 
 struct Tab {
     run: u32,
+    /// The window that shows it.
+    window: String,
     pid: u32,
     input: Sender<Vec<u8>>,
     master: Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>,
@@ -52,12 +54,26 @@ struct Tab {
     flow: Arc<Flow>,
 }
 
+impl Tab {
+    fn end(&self) {
+        let family = Procs::now().family(self.pid);
+        self.flow.close();
+        // Closing the terminal tells the programs inside to finish, like closing a window does.
+        drop(self.master.lock().unwrap().take());
+        #[cfg(not(windows))]
+        let _ = self.killer.lock().unwrap().kill();
+        wait_gone(&family, Duration::from_secs(3));
+        #[cfg(windows)]
+        let _ = self.killer.lock().unwrap().kill();
+    }
+}
+
 #[derive(Default)]
 pub struct Tabs {
     open: Mutex<HashMap<String, Arc<Tab>>>,
     runs: AtomicU32,
-    /// Armstrong is closing: nothing may start any more.
-    over: AtomicBool,
+    /// Armstrong is closing: nothing may start any more. Closing waits for what is just starting.
+    over: RwLock<bool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -76,16 +92,18 @@ impl Tabs {
     pub fn open(
         &self,
         app: &AppHandle,
+        window: &str,
         tab_id: String,
         cwd: &Path,
         (cols, rows): (u16, u16),
         claude: Option<&[String]>,
         screen: Channel<InvokeResponseBody>,
     ) -> Result<u32, String> {
-        if self.over.load(Ordering::SeqCst) {
+        self.close(&tab_id);
+        let over = self.over.read().unwrap();
+        if *over {
             return Err("Armstrong is closing.".into());
         }
-        self.close(&tab_id);
         let say = |e: &dyn std::fmt::Display| format!("Could not start a terminal: {e}");
         let pair = native_pty_system().openpty(size(cols, rows)).map_err(|e| say(&e))?;
         let mut child = pair.slave.spawn_command(platform::shell(cwd, claude)).map_err(|e| say(&e))?;
@@ -99,6 +117,7 @@ impl Tabs {
         let (input, typed) = channel::<Vec<u8>>();
         let tab = Arc::new(Tab {
             run,
+            window: window.into(),
             pid: child.process_id().unwrap_or(0),
             input,
             master: master.clone(),
@@ -106,6 +125,7 @@ impl Tabs {
             flow: flow.clone(),
         });
         self.open.lock().unwrap().insert(tab_id.clone(), tab);
+        drop(over);
 
         thread::spawn(move || {
             while let Ok(bytes) = typed.recv() {
@@ -173,25 +193,29 @@ impl Tabs {
 
     /// End the shell and everything it started. Returns when they are gone.
     pub fn close(&self, tab_id: &str) {
-        let Some(tab) = self.open.lock().unwrap().remove(tab_id) else { return };
-        let family = Procs::now().family(tab.pid);
-        tab.flow.close();
-        // Closing the terminal tells the programs inside to finish, like closing a window does.
-        drop(tab.master.lock().unwrap().take());
-        #[cfg(not(windows))]
-        let _ = tab.killer.lock().unwrap().kill();
-        wait_gone(&family, Duration::from_secs(3));
-        #[cfg(windows)]
-        let _ = tab.killer.lock().unwrap().kill();
+        let tab = self.open.lock().unwrap().remove(tab_id);
+        if let Some(tab) = tab {
+            tab.end();
+        }
+    }
+
+    /// The tabs of one window, because it is closing. Another window may open the same ones again
+    /// meanwhile, and those are left alone.
+    pub fn close_window(&self, window: &str) {
+        self.close_where(|tab| tab.window == window);
     }
 
     /// For good: Armstrong is closing.
     pub fn close_all(&self) {
-        self.over.store(true, Ordering::SeqCst);
-        let ids: Vec<String> = self.open.lock().unwrap().keys().cloned().collect();
+        *self.over.write().unwrap() = true;
+        self.close_where(|_| true);
+    }
+
+    fn close_where(&self, which: impl Fn(&Tab) -> bool) {
+        let ended: Vec<Arc<Tab>> = self.open.lock().unwrap().extract_if(|_, t| which(t)).map(|(_, t)| t).collect();
         thread::scope(|s| {
-            for id in &ids {
-                s.spawn(|| self.close(id));
+            for tab in &ended {
+                s.spawn(|| tab.end());
             }
         });
     }

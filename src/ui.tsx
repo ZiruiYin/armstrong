@@ -9,6 +9,8 @@ const paths = {
   folderPlus: 'M2 4.5h4l1.5 1.5H14v7H2zM8 7.8v3.4M6.3 9.5h3.4',
   pencil: 'M3 13l.7-2.8L11 3l2 2-7.2 7.3z',
   gear: 'M8 5.8a2.2 2.2 0 100 4.4 2.2 2.2 0 000-4.4zM8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6L5 5M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4',
+  window: 'M8.5 3H2v10h12V7.5M2 6h6.5M12 1.8v4M10 3.8h4',
+  windows: 'M5 4V2h9v7h-2M2 5h9v8H2zM4.7 7.2l3.6 3.6M8.3 7.2l-3.6 3.6',
   dots: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   panelLeft: 'M2 3h12v10H2zM6 3v10',
   panelRight: 'M2 3h12v10H2zM10 3v10',

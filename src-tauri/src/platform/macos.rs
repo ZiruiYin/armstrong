@@ -1,9 +1,9 @@
-use super::{claude_word, from_claude, terminal_env};
+use super::{answer_of, claude_word, from_claude, terminal_env};
 use portable_pty::CommandBuilder;
 use std::env;
 use std::ffi::OsString;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::LazyLock;
 
 pub const NAME: &str = "mac";
@@ -54,13 +54,13 @@ fn claude_line(args: &[String]) -> String {
 }
 
 fn in_login_shell(line: &str, cwd: &Path) -> std::io::Result<Output> {
-    Command::new(login_shell())
-        .args(["-l", "-i", "-c", line])
-        .current_dir(cwd)
-        .env_clear()
-        .envs(ENV.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
-        .output()
+    answer_of(
+        Command::new(login_shell())
+            .args(["-l", "-i", "-c", line])
+            .current_dir(cwd)
+            .env_clear()
+            .envs(ENV.iter().map(|(k, v)| (k, v))),
+    )
 }
 
 /// Run Claude without a window and return what it printed.
@@ -84,10 +84,22 @@ pub fn can_link(_folder: &Path) -> bool {
     true
 }
 
+/// A Mac gives programs no say over its Spaces: windows open on the one you are looking at.
+pub fn desktop_of(_window: &tauri::WebviewWindow) -> Option<String> {
+    None
+}
+
+pub fn to_desktop(_window: &tauri::WebviewWindow, _desktop: &str) -> bool {
+    false
+}
+
+pub fn on_this_desktop(_window: &tauri::WebviewWindow) -> bool {
+    true
+}
+
 /// The menu bar. The usual one closes the window on Cmd+W, which here closes a session tab.
 #[cfg(target_os = "macos")]
 pub fn menu(app: &tauri::App) -> tauri::Result<()> {
-    use tauri::Manager;
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
     let quit = MenuItem::with_id(app, "quit", "Quit Armstrong", true, Some("Cmd+Q"))?;
     let first = Submenu::with_items(
@@ -124,12 +136,10 @@ pub fn menu(app: &tauri::App) -> tauri::Result<()> {
         &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::fullscreen(app, None)?],
     )?;
     app.set_menu(Menu::with_items(app, &[&first, &edit, &window])?)?;
-    // Quitting goes the same way as closing the window, so the warning shows there too.
+    // Quitting goes the same way as closing the last window, so the warning shows there too.
     app.on_menu_event(|app, event| {
-        if event.id() == "quit"
-            && let Some(window) = app.get_webview_window("main")
-        {
-            let _ = window.close();
+        if event.id() == "quit" {
+            crate::ask_to_quit(app);
         }
     });
     Ok(())
