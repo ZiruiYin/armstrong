@@ -357,12 +357,13 @@ export async function showProject(id: string): Promise<void> {
   void refresh();
 }
 
-export async function addProject(path: string, defaults: Selection): Promise<void> {
+/** `lastChoice` is what the next project you add begins with. */
+export async function addProject(path: string, defaults: Selection, lastChoice?: Selection): Promise<void> {
   // Another window may have added it while this one was asking.
   const known = now().saved.projects.find((p) => samePath(p.path, path));
   if (known) return showProject(known.id);
   const project = newProject(path, defaults);
-  change((s) => ({ ...s, projects: [...s.projects, project] }));
+  change((s) => ({ ...s, projects: [...s.projects, project], lastChoice: lastChoice ?? s.lastChoice }));
   await showProject(project.id);
 }
 
@@ -543,6 +544,7 @@ export function dropPluginFolder(path: string): void {
   change((s) => ({
     ...s,
     pluginFolders: s.pluginFolders.filter((f) => f !== path),
+    lastChoice: s.lastChoice && off(s.lastChoice),
     projects: s.projects.map((p) => (path in p.defaults.folders ? { ...p, defaults: off(p.defaults) } : p)),
     sessions: Object.fromEntries(Object.entries(s.sessions).map(([id, k]) => [id, k.addons && path in k.addons.folders ? { ...k, addons: off(k.addons) } : k])),
   }));

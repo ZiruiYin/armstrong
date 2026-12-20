@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AddonPicker } from './AddonPicker';
 import * as engine from './engine';
-import { isOn, nothing, samePath, uid, type Addons, type Project, type Selection } from './model';
-import { addPluginFolder, addProject, dropPluginFolder, setDefaults, setSkillsFolder, type Question, type State } from './store';
+import { isOn, nothing, only, samePath, uid, type Addons, type Project, type Selection } from './model';
+import { addPluginFolder, addProject, dropPluginFolder, now, setDefaults, setSkillsFolder, type Question, type State } from './store';
 import { dropScreen, screenFor } from './terminals';
 import { Modal } from './ui';
 
@@ -15,11 +15,14 @@ export function Defaults({ path, project, pluginFolders, skillsFolder, onClose }
   skillsFolder: string | undefined;
   onClose: () => void;
 }) {
-  const [choice, setChoice] = useState<Selection>(project?.defaults ?? nothing());
+  // A new project begins with the ticks of the one you added before it.
+  const [last] = useState(project ? undefined : now().saved.lastChoice);
+  const [choice, setChoice] = useState<Selection>(project?.defaults ?? last ?? nothing());
   const [all, setAll] = useState<Addons>();
   useEffect(() => {
     let gone = false;
-    void engine.listAddons(path, pluginFolders, skillsFolder).then((a) => !gone && setAll(a));
+    const none = (e: unknown): Addons => ({ skills: [], plugins: [], folders: [], servers: [], trouble: String(e), skillsTrouble: null });
+    void engine.listAddons(path, pluginFolders, skillsFolder).catch(none).then((a) => !gone && setAll(a));
     return () => { gone = true; };
   }, [path, pluginFolders, skillsFolder]);
 
@@ -28,7 +31,7 @@ export function Defaults({ path, project, pluginFolders, skillsFolder, onClose }
       <p className="modal-note">
         {project
           ? 'Every new session in this project starts with these on. Sessions you already have keep their own.'
-          : <>Every new session in <code>{path}</code> starts with these on. You can change this later from the gear on the project tab.</>}
+          : <>Every new session in <code>{path}</code> starts with these on. {last && 'The ticks are the ones you chose for the last project you added. '}You can change this later from the gear on the project tab.</>}
       </p>
       <AddonPicker
         all={all}
@@ -42,9 +45,14 @@ export function Defaults({ path, project, pluginFolders, skillsFolder, onClose }
         <button className="btn" onClick={onClose}>Cancel</button>
         <button
           className="btn primary"
+          disabled={!project && !all}
           onClick={() => {
             if (project) setDefaults(project.id, choice);
-            else void addProject(path, choice);
+            else if (all) {
+              // This project gets what you saw here. The next one also gets what only other projects have.
+              const seen = only(choice, all);
+              void addProject(path, seen, { ...choice, folders: seen.folders });
+            }
             onClose();
           }}
         >

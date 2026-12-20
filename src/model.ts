@@ -88,6 +88,8 @@ export interface Saved {
   pluginFolders: string[];
   /** Your global skills, when they are not in Claude's own folder. */
   skillsFolder?: string;
+  /** The ticks of the project you added last. The next one begins with them. */
+  lastChoice?: Selection;
   projects: Project[];
   sessions: Record<string, Known>;
 }
@@ -96,7 +98,7 @@ export interface Saved {
 export interface Patch {
   view?: Pick<Saved, 'panels' | 'fontSize' | 'activeProject'>;
   /** Null takes one away. */
-  shared?: { pluginFolders?: string[]; skillsFolder?: string | null };
+  shared?: { pluginFolders?: string[]; skillsFolder?: string | null; lastChoice?: Selection };
   /** The changed fields of each changed project, and all fields of a new one. */
   projects?: (Partial<Project> & { id: string })[];
   /** The projects of one window, from left to right. */
@@ -115,6 +117,7 @@ export function difference(from: Saved, to: Saved, isHere: (p: Project) => boole
   if (panels !== from.panels || fontSize !== from.fontSize || activeProject !== from.activeProject) patch.view = { panels, fontSize, activeProject };
   if (to.pluginFolders !== from.pluginFolders) patch.shared = { pluginFolders: to.pluginFolders };
   if (to.skillsFolder !== from.skillsFolder) patch.shared = { ...patch.shared, skillsFolder: to.skillsFolder ?? null };
+  if (to.lastChoice !== from.lastChoice) patch.shared = { ...patch.shared, lastChoice: to.lastChoice };
   if (to.projects !== from.projects) {
     patch.projects = to.projects.flatMap((p) => {
       const before = from.projects.find((x) => x.id === p.id);
@@ -138,6 +141,7 @@ export function apply(s: Saved, { view, shared, projects = [], order = [], gone 
   const next: Saved = { ...s, ...view };
   if (shared?.pluginFolders) next.pluginFolders = shared.pluginFolders;
   if (shared && 'skillsFolder' in shared) next.skillsFolder = shared.skillsFolder ?? undefined;
+  if (shared?.lastChoice) next.lastChoice = shared.lastChoice;
   if (projects.length || order.length || gone.length) {
     const all = s.projects.filter((p) => !gone.includes(p.id)).map((p) => {
       const changed = projects.find((x) => x.id === p.id);
@@ -216,10 +220,17 @@ export const combine = (under: Selection | undefined, over: Selection | undefine
   servers: { ...under?.servers, ...over?.servers },
 });
 
+/** Without the choices about what is not in this list, such as a skill that only another project has. */
+export const only = (choice: Selection, all: Addons): Selection => {
+  const of = (kind: AddonKind) => Object.fromEntries(Object.entries(choice[kind]).filter(([key]) => all[kind].some((a) => a.key === key)));
+  return { skills: of('skills'), plugins: of('plugins'), folders: of('folders'), servers: of('servers') };
+};
+
 /** What an older Armstrong saved, with the kinds of add-on that it did not know yet. */
 export const projectUpToDate = (p: Project): Project => ({ ...p, defaults: combine(p.defaults, undefined) });
 export const upToDate = (saved: Saved): Saved => ({
   ...saved,
+  ...(saved.lastChoice && { lastChoice: combine(saved.lastChoice, undefined) }),
   projects: saved.projects.map(projectUpToDate),
   sessions: Object.fromEntries(Object.entries(saved.sessions).map(([id, k]) => [id, k.addons ? { ...k, addons: combine(k.addons, undefined) } : k])),
 });

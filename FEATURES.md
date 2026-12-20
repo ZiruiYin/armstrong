@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.5.1.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
+**Version 0.5.2.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
 been built there yet. Nobody has used it on a Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -85,6 +85,7 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 | Feature | Windows | Mac |
 |---|---|---|
 | Tick boxes for this session only | works | checked |
+| A project you add begins with the ticks you chose for the last one you added | checked | not built yet |
 | Save Selection restarts the session and keeps the conversation; Undo | works | checked |
 | It waits while Claude works, and asks first if you have unsent text | works | checked |
 | Lists your skills and plugins, and those of the project, however its path was typed | works | checked |
@@ -122,6 +123,9 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 
 ## Changes
 
+- **0.5.2** (2026-12-19): when you add a project, the ticks for plugins, MCP servers and skills are the ones you
+  chose for the last project you added. Changing a project later, with its gear, does not change them. What only
+  the other project has, such as a skill in its own folder, is not taken along.
 - **0.5.1** (2026-12-19): Enter after a whole file name, such as `@notes.txt`, now always sends your message. Before,
   it sometimes only added a space. In a project that you opened through a link or a short Windows name, files no
   longer show their whole folder, and the up arrow finds what you typed there before.

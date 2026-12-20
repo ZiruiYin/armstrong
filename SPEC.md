@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.5.1, 2026-12-19. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.5.2, 2026-12-19. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -221,6 +221,9 @@ the title, switch between the two, and what you typed goes along. Three things a
 - The list looks for new plugins, MCP servers and skills every 4 seconds. Claude is only asked for its plugins, which
   takes about a second, when one of its plugin or settings files has changed.
 - The gear on a project sets the starting ticks for **new** sessions in that project.
+- When you add a project, you choose those ticks first. They begin as you chose them for the last project you added
+  (`lastChoice`), in every window. The gear does not change that. The new project only gets what its own list
+  shows: a choice about a skill that only another project has is kept for later, but not given to this one.
 
 ### Settings (gear at the top right)
 - **Global skills folder.** Without a choice it is Claude's own, `~/.claude/skills`. Another folder comes
@@ -300,6 +303,7 @@ The previous copy is kept, and used if the file is damaged.
   "screen": {
     "pluginFolders": ["C:\\path\\to\\doppelganger"],
     "skillsFolder": "C:\\path\\to\\skills", // only when it is not Claude's own
+    "lastChoice": { "skills": {}, "plugins": {}, "folders": {}, "servers": { "notes": false } }, // what the next project you add begins with
     "projects": [{
       "id": "p1", "name": "zirui", "path": "C:\\Users\\zirui", "open": true, "window": "main",
       "unlisted": false, // true: not on the list behind +

@@ -50,6 +50,10 @@ async function check(kind) {
     const at = Date.now() / 1000 - hoursAgo * 3600;
     fs.utimesSync(file, at, at);
   }
+  // Two folders to add as projects. One has a skill that the other does not have.
+  fs.mkdirSync(path.join(dir, 'project three', '.claude', 'skills', 'only-here'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'project three', '.claude', 'skills', 'only-here', 'SKILL.md'), '---\nname: only-here\ndescription: Of this project.\n---\n');
+  fs.mkdirSync(path.join(dir, 'project four'));
   // For the reading view: a project with a file, and a folder next to it. The project is a link too, and Claude
   // names its files by the real folder.
   fs.mkdirSync(path.join(dir, 'real place', 'talking'), { recursive: true });

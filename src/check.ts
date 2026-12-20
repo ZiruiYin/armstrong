@@ -1,6 +1,9 @@
 import { emit, emitTo } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { readAgain, reading } from './check-reading';
+import { Defaults } from './Dialogs';
 import * as engine from './engine';
 import { ageBar, apply, difference, newProject, nothing, recentProjects, type Saved, type Tab } from './model';
 import * as store from './store';
@@ -271,6 +274,46 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   if (!recentProjects(store.now().saved.projects).some((p) => p.id === two.id)) throw new Error('Opening it should put it back on the list');
   await store.showProject(one);
   done('a project can leave the list, until it is opened again');
+
+  // The system's own window for choosing a folder cannot be used here, so this begins after it.
+  const adding = async (name: string, change: string[]): Promise<{ ticks: Record<string, boolean>; note: string }> => {
+    const root = createRoot(document.body.appendChild(document.createElement('div')));
+    const { pluginFolders, skillsFolder } = store.now().saved;
+    root.render(createElement(Defaults, { path: `${folder}/${name}`, pluginFolders, skillsFolder, onClose: () => root.unmount() }));
+    const boxes = () => [...document.querySelectorAll<HTMLElement>('dialog .addon-row label')];
+    const box = (l: HTMLElement) => l.querySelector('input')!;
+    const called = (l: HTMLElement) => l.querySelector('.addon-name')!.firstChild!.textContent!;
+    await until('what can be chosen', () => boxes().length);
+    const ticks = Object.fromEntries(boxes().map((l) => [called(l), box(l).checked]));
+    const note = on('dialog .modal-note')!.textContent!;
+    for (const c of change) box(boxes().find((l) => called(l) === c)!).click();
+    await wait(50);
+    button('Add project')!.click();
+    await until(`${name} with a session`, () => project().name === name && !on('dialog') && shows('STAND-IN ready: new'));
+    return { ticks, note };
+  };
+  const three = await adding('project three', ['notes', 'only-here', 'release-kit']);
+  if (!three.ticks['notes'] || !three.ticks['only-here'] || !three.ticks['release-kit'] || three.note.includes('last project')) throw new Error(`The first one should begin with Claude's own settings: ${JSON.stringify(three)}`);
+  await until('its choices in its session', () => shows('"serverName":"notes"') && shows('"only-here":"off"') && shows('"release-kit@market":false'));
+  const added = [project().id];
+  const four = await adding('project four', ['release-kit']);
+  if (four.ticks['notes'] || four.ticks['release-kit'] || four.ticks['write-tests'] === false || 'only-here' in four.ticks || !four.note.includes('last project')) throw new Error(`The next one should begin with the same ticks: ${JSON.stringify(four)}`);
+  await until('them in its session too', () => shows('"serverName":"notes"') && shows('"release-kit@market":true'));
+  if (shows('only-here') || 'only-here' in project().defaults.skills) throw new Error('A skill that this project does not have should not be in it');
+  added.push(project().id);
+  const last = store.now().saved.lastChoice!;
+  if (last.servers['notes'] !== false || last.plugins['release-kit@market'] !== true || last.skills['only-here'] !== false) throw new Error(`Wrong choice for the next one: ${JSON.stringify(last)}`);
+  // Changing a project later is about that project only.
+  store.setDefaults(added[1]!, nothing());
+  if (store.now().saved.lastChoice !== last) throw new Error('Only adding a project should be remembered');
+  const told = difference({ ...store.now().saved, lastChoice: undefined }, store.now().saved, () => true)!;
+  if (Object.keys(told).join() !== 'shared' || apply({ ...store.now().saved, lastChoice: undefined }, told).lastChoice !== last) throw new Error('Other windows should hear it');
+  for (const p of added) {
+    await store.closeProject(p);
+    store.forgetProject(p);
+  }
+  await store.showProject(one);
+  done('a project you add begins with the ticks of the one before it');
 
   store.openSession(project().id, id);
   const order = () => project().tabs.map((t) => t.id).join();
@@ -543,6 +586,7 @@ async function second(done: (what: string) => void): Promise<void> {
   if (title() !== 'My name') throw new Error(`The name is not back: ${title()}`);
   const others = Object.keys(store.now().runs).length;
   if (others !== 1) throw new Error(`${others} tabs started. Only the one on the screen should.`);
+  if (store.now().saved.lastChoice?.servers['notes'] !== false) throw new Error('The ticks for the next project are not back');
   done('brings back projects, tabs, names, folders, settings and the conversation');
   if (store.now().windows !== 2 || store.projectsHere(store.now()).length !== 1) throw new Error('The second window is not back');
   const home = store.now().saved.projects.find(store.isAway)!.id;
