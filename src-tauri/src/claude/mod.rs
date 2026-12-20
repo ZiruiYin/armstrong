@@ -2,11 +2,14 @@
 //! Claude updates, so nothing outside this folder knows what they look like.
 
 pub mod addons;
+pub mod history;
+pub mod hooks;
 pub mod live;
 mod servers;
 pub mod sessions;
 pub mod skills_folder;
 pub mod start;
+pub mod talk;
 
 use std::env;
 use std::path::{Path, PathBuf};

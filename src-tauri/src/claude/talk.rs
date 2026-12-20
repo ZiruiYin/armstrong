@@ -1,0 +1,1089 @@
+//! What was said and done in a conversation. Claude writes it down in its own words and shapes; here it
+//! becomes the few kinds of pieces that the screen can draw. The file has the whole truth, a little
+//! late. What Claude reports while it works (see `hooks.rs`) comes at once, in the same pieces.
+
+use super::sessions;
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::path::Path;
+
+/// More than this of one text is not sent to the screen.
+const MOST_LETTERS: usize = 400_000;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Hunk {
+    old: u64,
+    new: u64,
+    /// Each begins with a space, a plus or a minus.
+    lines: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Todo {
+    /// "pending", "in_progress" or "completed".
+    state: String,
+    text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Link {
+    title: String,
+    url: String,
+}
+
+/// What can be seen when a step is opened.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "as", rename_all = "camelCase")]
+pub enum Body {
+    /// Letter for letter: what a program printed, or a file. `from` is the number of its first line.
+    Text { text: String, code: bool, from: Option<u64> },
+    /// With headings, lists and tables.
+    Words { text: String },
+    Diff { file: Option<String>, parts: Vec<Hunk> },
+    Todo { list: Vec<Todo> },
+    Links { links: Vec<Link> },
+    Answers { list: Vec<(String, String)> },
+    /// In the file, on the line that begins at `at`: the picture with this number.
+    Picture { at: u64, nth: usize },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "as", rename_all = "camelCase")]
+pub enum Said {
+    Text { text: String },
+    /// A long text that was pasted.
+    Pasted { text: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Piece {
+    /// Your words to Claude.
+    You { said: Vec<Said>, pictures: Vec<Body> },
+    /// One of Claude's commands, such as /context, and what it answered to you.
+    Command { text: String },
+    CommandSaid { text: String, bad: bool },
+    /// A command for the shell, typed with ! before it.
+    Shell { text: String },
+    ShellSaid { text: String, bad: bool },
+    Say { text: String },
+    Think { text: String },
+    /// Something Claude does, and what came of it.
+    Step { id: String, act: &'static str, tool: String, target: String, about: String, given: Vec<Body> },
+    Done { id: String, bad: bool, refused: bool, short: String, body: Vec<Body> },
+    /// A message that waits its turn, and one that does not wait any more.
+    Wait { text: String },
+    Next { text: Option<String> },
+    /// The conversation so far became this summary.
+    Cut { text: String },
+    /// Claude is done, after this long.
+    Time { ms: u64 },
+    Note { text: String },
+    /// Something went wrong at Claude's side.
+    Trouble { text: String },
+    /// What happened while you were away.
+    Recap { text: String },
+    Link { name: String, url: String },
+    /// Everything from this place in the file on was taken back, because you stopped it at once or went
+    /// back to an earlier message. Claude keeps it in the file, but does not show it any more.
+    Back { to: u64 },
+}
+
+impl Piece {
+    /// Something that you typed.
+    fn is_yours(&self) -> bool {
+        matches!(self, Self::You { .. } | Self::Command { .. } | Self::Shell { .. })
+    }
+}
+
+/// A part of a conversation file, and where in the file it is.
+#[derive(Debug, Default, Serialize)]
+pub struct Part {
+    pub pieces: Vec<Piece>,
+    /// Where in the file the line of each piece begins, and the time on it.
+    pub places: Vec<(u64, String)>,
+    pub from: u64,
+    pub to: u64,
+    /// The model that answered last.
+    pub model: Option<String>,
+    /// The file is not the one that was read before: begin again.
+    pub fresh: bool,
+}
+
+/* ---------- Reading the file ---------- */
+
+/// So many pieces are enough to begin with. The rest is read when you scroll up to it.
+const ENOUGH: usize = 120;
+const FIRST: u64 = 1 << 20;
+/// Files can be very large, and one line can be as well.
+const MOST_AT_ONCE: u64 = 96 << 20;
+
+/// The end of a conversation, what was added `since`, or the part `before` a place in the file.
+pub fn read(id: &str, since: Option<u64>, before: Option<u64>) -> Option<Part> {
+    let path = sessions::file_of(id)?;
+    let len = path.metadata().ok()?.len();
+    match since {
+        Some(since) if since <= len => Some(between(&path, since, len, true)),
+        _ => {
+            let mut part = last(&path, before.unwrap_or(len).min(len));
+            part.fresh = since.is_some();
+            Some(part)
+        }
+    }
+}
+
+/// The last part before `to`, with enough in it to fill a screen.
+fn last(path: &Path, to: u64) -> Part {
+    let mut size = FIRST;
+    loop {
+        let start = to.saturating_sub(size);
+        let part = between(path, start, to, start == 0);
+        if start == 0 || part.pieces.len() >= ENOUGH || size >= MOST_AT_ONCE {
+            return part;
+        }
+        size *= 4;
+    }
+}
+
+/// Whole lines only. The last one is still being written when it has no end yet, and the first one may
+/// have begun before `from`.
+fn between(path: &Path, from: u64, to: u64, whole: bool) -> Part {
+    let mut part = Part { from, to: from, ..Part::default() };
+    // One byte earlier shows whether a line begins exactly here.
+    let start = if whole { from } else { from - 1 };
+    let Ok(mut file) = File::open(path) else { return part };
+    if from >= to || file.seek(SeekFrom::Start(start)).is_err() {
+        return part;
+    }
+    let mut reader = BufReader::with_capacity(1 << 18, file.take(to - start));
+    let mut at = start;
+    let mut line = Vec::new();
+    let mut first = !whole;
+    let mut chain = Chain::default();
+    while matches!(reader.read_until(b'\n', &mut line), Ok(n) if n > 0) && line.ends_with(b"\n") {
+        let begins = at;
+        at += line.len() as u64;
+        if first {
+            part.from = at;
+            first = false;
+        } else if matters(&line)
+            && let Ok(value) = serde_json::from_str::<Value>(&String::from_utf8_lossy(&line))
+        {
+            if let Some(model) = value["message"]["model"].as_str().filter(|_| value["isSidechain"] != true).and_then(model_name) {
+                part.model = Some(model);
+            }
+            let found = pieces(&value, begins);
+            let yours = found.iter().any(Piece::is_yours);
+            // A note of Claude Code's own may stand before a command, and go on from that earlier line.
+            if (yours || value["isMeta"] == true) && let Some(to) = chain.taken_back(str_of(&value, "parentUuid"), path, part.from) {
+                part.pieces.push(Piece::Back { to });
+            }
+            chain.add(&value, yours.then_some(begins));
+            part.pieces.extend(found);
+            part.places.resize(part.pieces.len(), (begins, str_of(&value, "timestamp").into()));
+        }
+        part.to = at;
+        line.clear();
+    }
+    part
+}
+
+/// Every line says which one it goes on from. When your words go on from an earlier line than the last,
+/// what you said in between was taken back.
+#[derive(Default)]
+struct Chain {
+    /// The id of each line, and its place when it has your words.
+    lines: Vec<(String, Option<u64>)>,
+}
+
+impl Chain {
+    /// Further back than this is not looked.
+    const MOST: u64 = 16 << 20;
+
+    fn add(&mut self, line: &Value, yours: Option<u64>) {
+        if let Some(id) = line["uuid"].as_str().filter(|_| line["isSidechain"] != true) {
+            self.lines.push((id.into(), yours));
+        }
+    }
+
+    /// The place of your first words after the line `parent`.
+    fn after(&self, parent: &str) -> Option<Option<u64>> {
+        let at = self.lines.iter().rposition(|(id, _)| id == parent)?;
+        Some(self.lines[at + 1..].iter().find_map(|(_, yours)| *yours))
+    }
+
+    fn taken_back(&self, parent: &str, path: &Path, begins: u64) -> Option<u64> {
+        if parent.is_empty() {
+            return None;
+        }
+        if let Some(found) = self.after(parent) {
+            return found;
+        }
+        // It goes on from a line before this part.
+        let mut size = 1 << 18;
+        while begins > 0 && size <= Self::MOST {
+            let before = Self::of(path, begins.saturating_sub(size), begins)?;
+            if let Some(found) = before.after(parent) {
+                return found.or_else(|| self.lines.iter().find_map(|(_, yours)| *yours));
+            }
+            if begins <= size {
+                break;
+            }
+            size *= 4;
+        }
+        None
+    }
+
+    fn of(path: &Path, from: u64, to: u64) -> Option<Self> {
+        let mut file = File::open(path).ok()?;
+        file.seek(SeekFrom::Start(from)).ok()?;
+        let mut reader = BufReader::new(file.take(to - from));
+        let (mut chain, mut at, mut line) = (Self::default(), from, Vec::new());
+        while matches!(reader.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+            if matters(&line) && let Ok(value) = serde_json::from_slice::<Value>(&line) {
+                let yours = pieces(&value, at).iter().any(Piece::is_yours);
+                chain.add(&value, yours.then_some(at));
+            }
+            at += line.len() as u64;
+            line.clear();
+        }
+        Some(chain)
+    }
+}
+
+/// Most of a file is bookkeeping, in very long lines. Those say what they are at the beginning.
+fn matters(line: &[u8]) -> bool {
+    const KINDS: [&str; 7] = ["user", "assistant", "system", "attachment", "queue-operation", "pr-link", "summary"];
+    let Some(rest) = line.strip_prefix(br#"{"type":""#) else { return true };
+    KINDS.iter().any(|k| rest.starts_with(k.as_bytes()) && rest.get(k.len()) == Some(&b'"'))
+}
+
+/// A picture as the page can show it.
+pub fn picture(id: &str, at: u64, nth: usize) -> Option<String> {
+    let mut file = File::open(sessions::file_of(id)?).ok()?;
+    file.seek(SeekFrom::Start(at)).ok()?;
+    let mut line = Vec::new();
+    BufReader::new(file).read_until(b'\n', &mut line).ok()?;
+    let value: Value = serde_json::from_slice(&line).ok()?;
+    let source = pictures_in(&value).into_iter().nth(nth)?;
+    let kind = source["media_type"].as_str().or(source["type"].as_str()).filter(|k| k.starts_with("image/"))?;
+    let data = source["data"].as_str().or(source["base64"].as_str())?;
+    Some(format!("data:{kind};base64,{data}"))
+}
+
+/// Every picture on a line, always in the same order.
+fn pictures_in(line: &Value) -> Vec<&Value> {
+    let mut all = Vec::new();
+    collect(&line["message"]["content"], &mut all);
+    collect(&line["attachment"]["prompt"], &mut all);
+    all
+}
+
+fn collect<'a>(content: &'a Value, all: &mut Vec<&'a Value>) {
+    for block in content.as_array().into_iter().flatten() {
+        if block["type"] == "image" {
+            all.push(&block["source"]);
+        }
+        collect(&block["content"], all);
+    }
+}
+
+fn shown_pictures(count: usize, at: u64) -> Vec<Body> {
+    (0..count).map(|nth| Body::Picture { at, nth }).collect()
+}
+
+/* ---------- One line of the file ---------- */
+
+fn pieces(line: &Value, at: u64) -> Vec<Piece> {
+    if line["isSidechain"] == true {
+        return vec![]; // A helper talking to itself.
+    }
+    let content = &line["message"]["content"];
+    match line["type"].as_str() {
+        Some("assistant") => from_claude(line, content),
+        Some("user") if line["isCompactSummary"] == true => vec![Piece::Cut { text: text_of(content) }],
+        Some("user") if line["isMeta"] == true => vec![],
+        Some("user") => from_you(line, content, at),
+        Some("system") => from_system(line),
+        Some("attachment") => attached(&line["attachment"], at),
+        Some("queue-operation") => queued(line),
+        Some("pr-link") => pull_request(line).into_iter().collect(),
+        _ => vec![],
+    }
+}
+
+fn from_claude(line: &Value, content: &Value) -> Vec<Piece> {
+    let mut all = Vec::new();
+    for block in content.as_array().into_iter().flatten() {
+        match block["type"].as_str() {
+            Some("text") => {
+                let text = block["text"].as_str().unwrap_or_default().trim();
+                // The last one is Claude Code's own, after an answer that was stopped. Its terminal leaves it out too.
+                if text.is_empty() || text == "(no content)" || (text == "No response requested." && line["message"]["model"] == "<synthetic>") {
+                    continue;
+                }
+                let text = text.to_string();
+                all.push(if line["isApiErrorMessage"] == true { Piece::Trouble { text } } else { Piece::Say { text } });
+            }
+            Some("thinking") => {
+                let text = block["thinking"].as_str().unwrap_or_default().trim();
+                if !text.is_empty() {
+                    all.push(Piece::Think { text: text.into() });
+                }
+            }
+            Some("tool_use" | "server_tool_use") => {
+                all.push(step(str_of(block, "id"), str_of(block, "name"), &block["input"]));
+            }
+            _ => {}
+        }
+    }
+    all
+}
+
+fn from_you(line: &Value, content: &Value, at: u64) -> Vec<Piece> {
+    let mut all = Vec::new();
+    let mut seen = 0;
+    for block in content.as_array().into_iter().flatten() {
+        let mut inside = Vec::new();
+        collect(&block["content"], &mut inside);
+        let pictures = (seen..seen + inside.len()).map(|nth| Body::Picture { at, nth }).collect();
+        seen += inside.len() + usize::from(block["type"] == "image");
+        if block["type"] != "tool_result" {
+            continue;
+        }
+        all.push(done(str_of(block, "tool_use_id"), &line["toolUseResult"], &block["content"], block["is_error"] == true, pictures));
+    }
+    if all.is_empty() {
+        let mut inside = Vec::new();
+        collect(content, &mut inside);
+        all.extend(words(&text_of(content), shown_pictures(inside.len(), at)));
+    }
+    all
+}
+
+/// Text in your place: your own words, or what Claude Code itself put there.
+fn words(text: &str, pictures: Vec<Body>) -> Vec<Piece> {
+    let text = without_tag(text, "system-reminder");
+    let text = text.trim();
+    if let Some(name) = inside(text, "command-name") {
+        let given = inside(text, "command-args").unwrap_or_default();
+        let name = if name.starts_with('/') { name.to_string() } else { format!("/{name}") };
+        return vec![Piece::Command { text: format!("{name} {given}").trim_end().into() }];
+    }
+    for (tag, bad) in [("local-command-stdout", false), ("local-command-stderr", true)] {
+        if let Some(said) = inside(text, tag) {
+            let text = plain(said).trim_matches('\n').trim_end().to_string();
+            let nothing = text.is_empty() || text == "(no content)";
+            return if nothing { vec![] } else { vec![Piece::CommandSaid { text, bad }] };
+        }
+    }
+    if let Some(command) = inside(text, "bash-input") {
+        return vec![Piece::Shell { text: command.into() }];
+    }
+    if text.starts_with("<bash-stdout>") || text.starts_with("<bash-stderr>") {
+        let wrong = inside(text, "bash-stderr").unwrap_or_default();
+        let said = [inside(text, "bash-stdout").unwrap_or_default(), wrong].join("\n");
+        return vec![Piece::ShellSaid { text: limit(plain(said.trim_matches('\n'))), bad: !wrong.is_empty() }];
+    }
+    if text.starts_with("<task-notification>") {
+        return finished_behind(text);
+    }
+    if text.starts_with("[Request interrupted by user") {
+        return vec![Piece::Note { text: "Interrupted".into() }];
+    }
+    if (text.is_empty() && pictures.is_empty()) || text.starts_with("<local-command-caveat>") {
+        return vec![];
+    }
+    vec![Piece::You { said: said(text), pictures }]
+}
+
+/// Something that ran in the background is done.
+fn finished_behind(text: &str) -> Vec<Piece> {
+    let get = |tag| inside(text, tag).unwrap_or_default().to_string();
+    let id = format!("behind-{}-{}", get("task-id"), text.len());
+    let status = get("status");
+    let result = get("result");
+    let body = if result.is_empty() { vec![] } else { vec![Body::Words { text: limit(result) }] };
+    vec![
+        Piece::Step { id: id.clone(), act: "behind", tool: String::new(), target: get("summary"), about: String::new(), given: vec![] },
+        Piece::Done { id, bad: matches!(status.as_str(), "failed" | "error"), refused: false, short: status, body },
+    ]
+}
+
+/// Long texts that were pasted lie between marks of Claude's own.
+pub fn said(text: &str) -> Vec<Said> {
+    let mut all = Vec::new();
+    let mut rest = text;
+    let mut put = |part: &str| {
+        if !part.trim().is_empty() {
+            all.push(Said::Text { text: part.trim_matches('\n').into() });
+        }
+    };
+    let mut pasted = Vec::new();
+    while let Some(start) = rest.find("<pasted_content")
+        && let Some(open) = rest[start..].find('>').map(|i| start + i + 1)
+        && let Some(end) = rest[open..].find("</pasted_content").map(|i| open + i)
+    {
+        put(&rest[..start]);
+        pasted.push(rest[open..end].trim_matches('\n').to_string());
+        put("\u{0}"); // Its place, filled in below.
+        rest = rest[end..].find('>').map_or("", |i| &rest[end + i + 1..]);
+    }
+    put(rest);
+    let mut pasted = pasted.into_iter();
+    for part in &mut all {
+        if *part == (Said::Text { text: "\u{0}".into() })
+            && let Some(text) = pasted.next()
+        {
+            *part = Said::Pasted { text: limit(text) };
+        }
+    }
+    all
+}
+
+fn from_system(line: &Value) -> Vec<Piece> {
+    let text = line["content"].as_str().unwrap_or_default().trim();
+    match line["subtype"].as_str().unwrap_or_default() {
+        "turn_duration" => line["durationMs"].as_u64().map(|ms| Piece::Time { ms }).into_iter().collect(),
+        "away_summary" => vec![Piece::Recap { text: text.into() }],
+        "local_command" => words(text, vec![]),
+        "stop_hook_summary" => line["hookErrors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.as_str())
+            .map(|e| Piece::Note { text: plain(e) })
+            .collect(),
+        "compact_boundary" | "api_error" => vec![],
+        _ if text.is_empty() || line["isMeta"] == true => vec![],
+        _ => vec![Piece::Note { text: plain(text) }],
+    }
+}
+
+fn attached(what: &Value, at: u64) -> Vec<Piece> {
+    let note = |text: &Value| match text.as_str().map(str::trim) {
+        Some(text) if !text.is_empty() => vec![Piece::Note { text: plain(text) }],
+        _ => vec![],
+    };
+    match what["type"].as_str() {
+        // Given to Claude while it worked.
+        Some("queued_command") => {
+            let mut inside = Vec::new();
+            collect(&what["prompt"], &mut inside);
+            words(&text_of(&what["prompt"]), shown_pictures(inside.len(), at))
+        }
+        Some("hook_system_message") => note(&what["content"]),
+        Some("hook_blocking_error") => note(&what["blockingError"]["blockingError"]),
+        Some("hook_stopped_continuation") => note(&what["message"]),
+        _ => vec![],
+    }
+}
+
+fn queued(line: &Value) -> Vec<Piece> {
+    let text = line["content"].as_str().map(str::to_string);
+    // Claude Code's own notices wait in the same row. They count, or the wrong one would leave it.
+    vec![if line["operation"] == "enqueue" { Piece::Wait { text: text.unwrap_or_default() } } else { Piece::Next { text } }]
+}
+
+fn pull_request(line: &Value) -> Option<Piece> {
+    let url = line["prUrl"].as_str().filter(|u| u.starts_with("https://"))?;
+    Some(Piece::Link { name: format!("PR #{}", line["prNumber"].as_u64()?), url: url.into() })
+}
+
+/* ---------- The steps ---------- */
+
+/// What Claude sets out to do. A tool that is not in this list still gets a line, with everything it was given.
+pub fn step(id: &str, tool: &str, input: &Value) -> Piece {
+    let get = |key: &str| str_of(input, key).to_string();
+    let words = |text: String| if text.trim().is_empty() { vec![] } else { vec![Body::Words { text: limit(text) }] };
+    let code = |text: String| vec![Body::Text { text: limit(text), code: true, from: None }];
+    let mut name = tool.to_string();
+    let (act, target, about, given) = match tool {
+        "Read" => {
+            let from = input["offset"].as_u64().unwrap_or(1).max(1);
+            let about = input["limit"].as_u64().map(|n| format!("lines {from} to {}", from + n - 1)).unwrap_or_default();
+            ("read", get("file_path"), about, vec![])
+        }
+        "Edit" => ("edit", get("file_path"), String::new(), vec![planned(&get("old_string"), &get("new_string"))]),
+        "Write" => ("write", get("file_path"), String::new(), code(get("content"))),
+        "NotebookEdit" => ("edit", get("notebook_path"), String::new(), code(get("new_source"))),
+        "Bash" | "PowerShell" | "Monitor" => {
+            let command = get("command");
+            let long = command.contains('\n') || command.chars().count() > 100;
+            let given = if long { vec![Body::Text { text: limit(command.clone()), code: false, from: None }] } else { vec![] };
+            ("run", command, get("description"), given)
+        }
+        "Grep" | "Glob" => {
+            let place = ["path", "glob", "type"].iter().map(|k| get(k)).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ");
+            (if tool == "Grep" { "search" } else { "find" }, get("pattern"), place, vec![])
+        }
+        "WebSearch" => ("web", get("query"), String::new(), vec![]),
+        "WebFetch" => ("page", get("url"), get("prompt"), vec![]),
+        "Agent" | "Task" => ("helper", get("description"), get("subagent_type"), words(get("prompt"))),
+        "TodoWrite" => {
+            let list = todos(&input["todos"]);
+            ("todo", String::new(), doing(&list), vec![Body::Todo { list }])
+        }
+        "TaskCreate" => ("todo", get("subject"), String::new(), words(get("description"))),
+        "TaskUpdate" => ("todo", format!("{} {}", get("taskId"), get("status")).trim().into(), get("subject"), vec![]),
+        "Skill" => ("skill", get("skill"), get("args"), vec![]),
+        "ExitPlanMode" => {
+            let plan = get("plan");
+            ("plan", heading(&plan), String::new(), words(plan))
+        }
+        "AskUserQuestion" => ("ask", str_of(&input["questions"][0], "question").into(), String::new(), vec![]),
+        _ => {
+            let mut about = String::new();
+            let act = match tool.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
+                Some((server, own)) => {
+                    name = own.into();
+                    about = server.into();
+                    "mcp"
+                }
+                None => "other",
+            };
+            let all = listed(input);
+            let given = if all.is_empty() { vec![] } else { vec![Body::Text { text: limit(all), code: false, from: None }] };
+            (act, first_words(input), about, given)
+        }
+    };
+    Piece::Step { id: id.into(), act, tool: name, target, about, given }
+}
+
+/// What came of a step. `result` is what the tool gave to Claude Code, and `content` what Claude read.
+pub fn done(id: &str, result: &Value, content: &Value, failed: bool, pictures: Vec<Body>) -> Piece {
+    let text = plain(&text_of(content));
+    let (bad, refused, short, mut body) = if failed { went_wrong(&text) } else { went_well(result, text) };
+    // The picture a step gave is the point of it.
+    if !pictures.is_empty() {
+        body.retain(|b| !matches!(b, Body::Text { text, .. } if text.trim().is_empty()));
+        body.extend(pictures);
+    }
+    Piece::Done { id: id.into(), bad, refused, short, body }
+}
+
+type Came = (bool, bool, String, Vec<Body>);
+
+fn went_wrong(text: &str) -> Came {
+    let text = inside(text, "tool_use_error").unwrap_or(text).trim();
+    if text.starts_with("The user doesn't want to") || text.starts_with("[Request interrupted") {
+        let said = text.split_once("the user said:").map(|(_, said)| said.trim()).filter(|s| !s.is_empty());
+        let body = said.map(|s| Body::Words { text: s.into() }).into_iter().collect();
+        return (false, true, if text.starts_with('[') { "Interrupted" } else { "You said no" }.into(), body);
+    }
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let exit = first.starts_with("Exit code ");
+    let short = if first.chars().count() <= 90 { first.to_string() } else { "Failed".into() };
+    let all = if exit { rest } else if short == text { "" } else { text };
+    (true, false, short, text_body(all.trim_matches('\n'), false))
+}
+
+fn went_well(result: &Value, text: String) -> Came {
+    let well = |short: String, body: Vec<Body>| (false, false, short, body);
+    let has = |key: &str| !result[key].is_null();
+    if let Some(parts) = result["structuredPatch"].as_array() {
+        // A new file: the step itself has what is in it.
+        let lines = || lines_of(str_of(result, "content").lines().count());
+        return if parts.is_empty() { well(if has("content") { lines() } else { String::new() }, vec![]) } else { well(String::new(), vec![diff(None, &result["structuredPatch"])]) };
+    }
+    if has("stdout") || has("stderr") {
+        return ran(result);
+    }
+    if has("file") {
+        return read_file(&result["file"]);
+    }
+    if has("answers") {
+        let list = result["answers"].as_object().into_iter().flatten().map(|(q, a)| (q.clone(), a.as_str().map_or_else(|| a.to_string(), str::to_string)));
+        return well(String::new(), vec![Body::Answers { list: list.collect() }]);
+    }
+    if let Some(plan) = result["plan"].as_str() {
+        return well("Approved".into(), vec![Body::Words { text: plan.into() }]);
+    }
+    if has("newTodos") {
+        let list = todos(&result["newTodos"]);
+        let finished = list.iter().filter(|t| t.state == "completed").count();
+        return well(format!("{finished} of {} done", list.len()), vec![Body::Todo { list }]);
+    }
+    if has("filenames") || has("numFiles") {
+        return found(result, &text);
+    }
+    if result["isAsync"] == true || has("backgroundTaskId") || (has("taskId") && text.is_empty()) {
+        return well("in the background".into(), vec![]);
+    }
+    if has("totalToolUseCount") {
+        let steps = result["totalToolUseCount"].as_u64().unwrap_or_default();
+        let time = result["totalDurationMs"].as_u64().map(length).unwrap_or_default();
+        let short = [if steps == 0 { String::new() } else { counted(steps, "step") }, time].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+        let words = text_of(&result["content"]);
+        return well(short, if words.trim().is_empty() { vec![] } else { vec![Body::Words { text: limit(words) }] });
+    }
+    if let Some(all) = result["results"].as_array() {
+        let links: Vec<Link> = all
+            .iter()
+            .flat_map(|r| r["content"].as_array().into_iter().flatten())
+            .filter_map(|l| Some(Link { title: l["title"].as_str()?.into(), url: l["url"].as_str().filter(|u| u.starts_with("http"))?.into() }))
+            .collect();
+        let words = all.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n\n");
+        let short = if links.is_empty() { String::new() } else { counted(links.len() as u64, "result") };
+        let words = if words.trim().is_empty() { vec![] } else { vec![Body::Words { text: limit(words) }] };
+        return well(short, [words, vec![Body::Links { links }]].concat());
+    }
+    if has("url") && result["result"].is_string() {
+        return well(String::new(), vec![Body::Words { text: limit(str_of(result, "result").into()) }]);
+    }
+    if has("commandName") {
+        return well(String::new(), vec![]);
+    }
+    // Anything else: what Claude read, or else what the tool gave.
+    let text = if !text.trim().is_empty() {
+        text
+    } else if result.is_array() {
+        plain(&text_of(result))
+    } else if let Some(message) = result["message"].as_str().or(result["content"].as_str()) {
+        message.into()
+    } else {
+        listed(result)
+    };
+    let (short, all) = in_short(&text);
+    well(short, text_body(&all, false))
+}
+
+fn ran(result: &Value) -> Came {
+    let said = [str_of(result, "stdout"), str_of(result, "stderr")].iter().map(|t| t.trim_matches('\n')).filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join("\n");
+    let (mut short, all) = in_short(&plain(&said));
+    if !result["backgroundTaskId"].is_null() {
+        short = "in the background".into();
+    } else if result["interrupted"] == true {
+        short = "Interrupted".into();
+    }
+    let mut body = if result["isImage"] == true { vec![] } else { text_body(&all, false) };
+    for file in result["bashEditDiff"]["files"].as_array().into_iter().flatten() {
+        let name = ["filePath", "path", "file"].iter().find_map(|k| file[*k].as_str()).map(str::to_string);
+        let changes = diff(name, if file["structuredPatch"].is_array() { &file["structuredPatch"] } else { &file["hunks"] });
+        if matches!(&changes, Body::Diff { parts, .. } if !parts.is_empty()) {
+            body.push(changes);
+        }
+    }
+    (false, false, short, body)
+}
+
+fn read_file(file: &Value) -> Came {
+    let Some(text) = file["content"].as_str() else {
+        return (false, false, if file["base64"].is_null() { String::new() } else { "a picture".into() }, vec![]);
+    };
+    let (from, lines) = (file["startLine"].as_u64().unwrap_or(1), file["numLines"].as_u64().unwrap_or_default());
+    let all = file["totalLines"].as_u64().unwrap_or(lines);
+    let short = if lines < all { format!("{lines} of {}", lines_of(all as usize)) } else { lines_of(lines as usize) };
+    (false, false, short, vec![Body::Text { text: limit(text.into()), code: true, from: Some(from) }])
+}
+
+fn found(result: &Value, text: &str) -> Came {
+    let files = result["numFiles"].as_u64().unwrap_or_default();
+    let names = || result["filenames"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
+    let (lines, all) = match result["content"].as_str() {
+        Some(content) => (result["numLines"].as_u64().unwrap_or(content.lines().count() as u64), content.to_string()),
+        None => (0, names()),
+    };
+    let short = match (lines, files) {
+        (0, 0) => "Nothing found".into(),
+        (0, files) => counted(files, "file"),
+        (lines, 0) => lines_of(lines as usize),
+        (lines, files) => format!("{} in {}", lines_of(lines as usize), counted(files, "file")),
+    };
+    let all = if all.is_empty() && files > 0 { text.to_string() } else { all };
+    (false, false, short, text_body(&all, false))
+}
+
+/// One short line stands on the step itself. Anything more is counted there, and shown when it is opened.
+fn in_short(text: &str) -> (String, String) {
+    let text = text.trim_matches('\n').trim_end();
+    let lines = text.lines().count();
+    if lines <= 1 && text.chars().count() <= 70 { (text.trim().into(), String::new()) } else { (lines_of(lines), text.into()) }
+}
+
+fn text_body(text: &str, code: bool) -> Vec<Body> {
+    if text.trim().is_empty() { vec![] } else { vec![Body::Text { text: limit(text.into()), code, from: None }] }
+}
+
+fn diff(file: Option<String>, parts: &Value) -> Body {
+    let parts = parts.as_array().into_iter().flatten().map(|h| Hunk {
+        old: h["oldStart"].as_u64().unwrap_or_default(),
+        new: h["newStart"].as_u64().unwrap_or_default(),
+        lines: h["lines"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+    });
+    Body::Diff { file, parts: parts.collect() }
+}
+
+/// An edit that has not been made yet. Where in the file it will be is not known.
+fn planned(old: &str, new: &str) -> Body {
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let same = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let end = old[same..].iter().rev().zip(new[same..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let mark = |sign: char, lines: &[&str]| lines.iter().map(|l| format!("{sign}{l}")).collect::<Vec<_>>();
+    let lines = [
+        mark(' ', &old[same.saturating_sub(3)..same]),
+        mark('-', &old[same..old.len() - end]),
+        mark('+', &new[same..new.len() - end]),
+        mark(' ', &old[old.len() - end..(old.len() - end + 3).min(old.len())]),
+    ];
+    Body::Diff { file: None, parts: vec![Hunk { old: 0, new: 0, lines: lines.concat() }] }
+}
+
+fn todos(list: &Value) -> Vec<Todo> {
+    list.as_array().into_iter().flatten().map(|t| Todo { state: str_of(t, "status").into(), text: str_of(t, "content").into() }).collect()
+}
+
+/// The thing that is under way.
+fn doing(list: &[Todo]) -> String {
+    list.iter().find(|t| t.state == "in_progress").map(|t| t.text.clone()).unwrap_or_default()
+}
+
+/* ---------- What Claude reports while it works ---------- */
+
+/// One report, for the screen. Nothing when it is not about what can be seen.
+pub fn heard(event: &Value) -> Option<Value> {
+    let name = str_of(event, "hook_event_name");
+    let helper = event["agent_id"].is_string();
+    let (tool, input, id) = (str_of(event, "tool_name"), &event["tool_input"], str_of(event, "tool_use_id"));
+    // What a helper does is its own business. But it may need your answer.
+    if helper && name != "PermissionRequest" {
+        return None;
+    }
+    let what = match name {
+        "MessageDisplay" => json!({ "what": "say", "id": event["message_id"], "at": event["index"], "text": event["delta"] }),
+        "UserPromptSubmit" => {
+            // Claude Code's own notices come this way too.
+            let Some(Piece::You { said, .. }) = words(str_of(event, "prompt"), vec![]).into_iter().next() else { return None };
+            json!({ "what": "you", "said": said })
+        }
+        "PreToolUse" => json!({ "what": "piece", "piece": step(id, tool, input) }),
+        "PostToolUse" => {
+            // A picture only has a place once it is in the file.
+            let content = if event["tool_response"].is_array() { &event["tool_response"] } else { &Value::Null };
+            json!({ "what": "piece", "piece": done(id, &event["tool_response"], content, false, vec![]) })
+        }
+        "PostToolUseFailure" => json!({ "what": "piece", "piece": done(id, &Value::Null, &event["error"], true, vec![]) }),
+        "PermissionRequest" => json!({
+            "what": "ask",
+            "step": step("", tool, input),
+            "questions": input["questions"],
+            "helper": helper.then(|| str_of(event, "agent_type")),
+        }),
+        "Stop" | "StopFailure" | "Interrupt" | "PostModelSwitch" => json!({ "what": "stop" }),
+        // After /clear it goes on in another file.
+        "SessionEnd" if !matches!(str_of(event, "reason"), "clear" | "resume") => json!({ "what": "end" }),
+        _ => return None,
+    };
+    let mut what = what;
+    what["session"] = event["session_id"].clone();
+    what["effort"] = event["effort"]["level"].clone();
+    what["model"] = json!(event["to_model"].as_str().or(event["model"].as_str()).and_then(model_name));
+    Some(what)
+}
+
+/// Yes, as Claude wants to hear it. `input` is what the tool is given now, such as your answers. A no is
+/// said in Claude's own terminal: one that comes from here looks to Claude like the words of a tool.
+pub fn yes(input: &Value) -> Value {
+    let mut decision = json!({ "behavior": "allow" });
+    if !input.is_null() {
+        decision["updatedInput"] = input.clone();
+    }
+    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } })
+}
+
+/* ---------- Small things ---------- */
+
+fn str_of<'a>(value: &'a Value, key: &str) -> &'a str {
+    value[key].as_str().unwrap_or_default()
+}
+
+/// "claude-opus-5-5" is Opus 5.5. The date that some names end in says nothing.
+pub fn model_name(id: &str) -> Option<String> {
+    let id = id.split('[').next()?;
+    let mut parts = id.strip_prefix("claude-")?.split('-').filter(|p| !(p.len() == 8 && p.bytes().all(|b| b.is_ascii_digit())));
+    let first = parts.next()?;
+    let name = first.chars().next()?.to_uppercase().chain(first.chars().skip(1)).collect::<String>();
+    let number = parts.collect::<Vec<_>>().join(".");
+    Some(format!("{name} {number}").trim_end().into())
+}
+
+/// All text in what was said, which may be one text or a list of blocks.
+fn text_of(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => blocks.iter().filter_map(|b| b["text"].as_str().or(b.as_str())).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// What is between `<tag>` and `</tag>`. The first may have more in it, such as an id.
+fn inside<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
+    let start = text.find(&format!("<{tag}>"))? + tag.len() + 2;
+    let end = text[start..].rfind(&format!("</{tag}>"))? + start;
+    Some(text[start..end].trim())
+}
+
+fn without_tag(text: &str, tag: &str) -> String {
+    let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+    let mut left = text.to_string();
+    while let Some(start) = left.find(&open)
+        && let Some(end) = left[start..].find(&close)
+    {
+        left.replace_range(start..start + end + close.len(), "");
+    }
+    left
+}
+
+/// Without the codes that colour text in a terminal.
+pub fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut letters = text.chars().peekable();
+    while let Some(c) = letters.next() {
+        match (c, letters.peek()) {
+            ('\x1b', Some('[')) => {
+                letters.next();
+                for c in letters.by_ref() {
+                    if ('\x40'..='\x7e').contains(&c) {
+                        break;
+                    }
+                }
+            }
+            ('\x1b', Some(']')) => {
+                while let Some(c) = letters.next() {
+                    if c == '\x07' || (c == '\x1b' && letters.next_if_eq(&'\\').is_some()) {
+                        break;
+                    }
+                }
+            }
+            ('\x1b', _) | ('\r', Some('\n')) => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn limit(text: String) -> String {
+    let Some((end, _)) = text.char_indices().nth(MOST_LETTERS) else { return text };
+    format!("{}\n… and {} more letters, which are not shown here", &text[..end], text[end..].chars().count())
+}
+
+fn counted(n: u64, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+fn lines_of(n: usize) -> String {
+    counted(n as u64, "line")
+}
+
+fn length(ms: u64) -> String {
+    let s = (ms + 500) / 1000;
+    if s < 60 { format!("{s} s") } else { format!("{} min {} s", s / 60, s % 60) }
+}
+
+fn heading(plan: &str) -> String {
+    plan.lines().map(|l| l.trim_start_matches('#').trim()).find(|l| !l.is_empty()).unwrap_or_default().into()
+}
+
+/// The words that say best what an unknown tool is about.
+fn first_words(input: &Value) -> String {
+    const BEST: [&str; 10] = ["description", "title", "name", "query", "summary", "caption", "message", "subject", "path", "url"];
+    let fits = |v: &Value| v.as_str().map(|t| t.lines().next().unwrap_or_default().trim().to_string()).filter(|t| !t.is_empty());
+    BEST.iter().find_map(|k| fits(&input[*k])).or_else(|| input.as_object()?.values().find_map(fits)).map(|t| t.chars().take(200).collect()).unwrap_or_default()
+}
+
+/// Everything a tool was given, one thing on a line.
+fn listed(input: &Value) -> String {
+    let Some(all) = input.as_object() else {
+        return if input.is_null() { String::new() } else { input.as_str().map_or_else(|| format!("{input:#}"), str::to_string) };
+    };
+    let one = |v: &Value| v.as_str().map_or_else(|| if v.is_object() || v.is_array() { format!("{v:#}") } else { v.to_string() }, str::to_string);
+    all.iter().map(|(k, v)| format!("{k}: {}", one(v))).collect::<Vec<_>>().join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn of(line: Value) -> Vec<Piece> {
+        pieces(&line, 7)
+    }
+    fn you(text: &str) -> Piece {
+        Piece::You { said: vec![Said::Text { text: text.into() }], pictures: vec![] }
+    }
+
+    #[test]
+    fn tells_your_words_from_what_claude_code_puts_there() {
+        let user = |text: &str| of(json!({ "type": "user", "message": { "content": text } }));
+        assert_eq!(user("hello\n<system-reminder>\nhidden\n</system-reminder>"), [you("hello")]);
+        assert_eq!(user("<command-name>/add-dir</command-name>\n <command-message>add-dir</command-message>\n <command-args>C:\\x y</command-args>"), [Piece::Command { text: "/add-dir C:\\x y".into() }]);
+        assert_eq!(user("<command-message>doctor</command-message>\n<command-name>/doctor</command-name>"), [Piece::Command { text: "/doctor".into() }]);
+        assert_eq!(user("<local-command-stdout>Did not add \u{1b}[1mC:\\x\u{1b}[22m.</local-command-stdout>"), [Piece::CommandSaid { text: "Did not add C:\\x.".into(), bad: false }]);
+        assert_eq!(user("<local-command-stdout>(no content)</local-command-stdout>"), []);
+        assert_eq!(user("<bash-input> git status</bash-input>"), [Piece::Shell { text: "git status".into() }]);
+        assert_eq!(user("<bash-stdout>one\ntwo</bash-stdout><bash-stderr></bash-stderr>"), [Piece::ShellSaid { text: "one\ntwo".into(), bad: false }]);
+        assert_eq!(user("[Request interrupted by user for tool use]"), [Piece::Note { text: "Interrupted".into() }]);
+        assert_eq!(of(json!({ "type": "user", "isMeta": true, "message": { "content": "hidden" } })), []);
+        assert_eq!(of(json!({ "type": "user", "isSidechain": true, "message": { "content": "a helper" } })), []);
+        let done = user("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"build\" completed</summary>\n</task-notification>");
+        assert!(matches!(&done[..], [Piece::Step { act: "behind", target, .. }, Piece::Done { short, bad: false, .. }] if target.contains("build") && short == "completed"));
+    }
+
+    #[test]
+    fn keeps_pasted_text_apart() {
+        let text = "look at this:\n<pasted_content id=\"1\">\none\ntwo\n</pasted_content>\nand fix it";
+        assert_eq!(said(text), [Said::Text { text: "look at this:".into() }, Said::Pasted { text: "one\ntwo".into() }, Said::Text { text: "and fix it".into() }]);
+        assert_eq!(said("a <pasted_content of its own"), [Said::Text { text: "a <pasted_content of its own".into() }]);
+    }
+
+    #[test]
+    fn says_what_came_of_a_step() {
+        let well = |result: Value, content: &str| match done("t", &result, &json!(content), false, vec![]) {
+            Piece::Done { bad: false, refused: false, short, body, .. } => (short, body),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(well(json!({ "stdout": "\u{1b}[32mok\u{1b}[0m\n", "stderr": "" }), "ok"), ("ok".into(), vec![]));
+        assert_eq!(well(json!({ "stdout": "one\r\ntwo\n", "stderr": "" }), ""), ("2 lines".into(), text_body("one\ntwo", false)));
+        assert_eq!(well(json!({ "stdout": "", "stderr": "", "backgroundTaskId": "b" }), "").0, "in the background");
+        assert_eq!(well(json!({ "type": "text", "file": { "content": "a\nb", "numLines": 2, "startLine": 5, "totalLines": 40 } }), "").0, "2 of 40 lines");
+        assert_eq!(well(json!({ "filenames": ["a.rs", "b.rs"], "numFiles": 2, "mode": "files_with_matches" }), "").0, "2 files");
+        assert_eq!(well(json!({ "filenames": [], "numFiles": 0, "content": "a:1\na:2", "numLines": 2 }), "").0, "2 lines");
+        assert_eq!(well(json!({ "totalToolUseCount": 1, "totalDurationMs": 61_000, "content": [{ "type": "text", "text": "Three places." }] }), ""), ("1 step, 1 min 1 s".into(), vec![Body::Words { text: "Three places.".into() }]));
+        assert_eq!(well(json!({ "success": true, "unheard": 1 }), "It worked.").0, "It worked.");
+        let patch = json!({ "structuredPatch": [{ "oldStart": 4, "newStart": 4, "lines": [" a", "-b", "+c"] }] });
+        assert_eq!(well(patch, "").1, [Body::Diff { file: None, parts: vec![Hunk { old: 4, new: 4, lines: vec![" a".into(), "-b".into(), "+c".into()] }] }]);
+
+        let wrong = |content: &str| match done("t", &Value::Null, &json!(content), true, vec![]) {
+            Piece::Done { bad, refused, short, body, .. } => (bad, refused, short, body.len()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(wrong("Exit code 1\nit broke"), (true, false, "Exit code 1".into(), 1));
+        assert_eq!(wrong("The user doesn't want to proceed with this tool use. The tool use was rejected."), (false, true, "You said no".into(), 0));
+        assert_eq!(wrong("<tool_use_error>File has not been read yet.</tool_use_error>"), (true, false, "File has not been read yet.".into(), 0));
+    }
+
+    #[test]
+    fn a_tool_it_does_not_know_still_gets_a_line() {
+        let Piece::Step { act, tool, target, about, given, .. } = step("t", "mcp__github__create_issue", &json!({ "labels": ["mac"], "title": "Build it" })) else { panic!() };
+        assert_eq!((act, tool.as_str(), target.as_str(), about.as_str()), ("mcp", "create_issue", "Build it", "github"));
+        assert!(matches!(&given[..], [Body::Text { text, .. }] if text.contains("title: Build it") && text.contains("\"mac\"")));
+        let Piece::Step { act, tool, .. } = step("t", "BrandNew", &json!({ "deep": { "x": 1 } })) else { panic!() };
+        assert_eq!((act, tool.as_str()), ("other", "BrandNew"));
+    }
+
+    #[test]
+    fn an_edit_shows_only_what_changes() {
+        let Body::Diff { parts, .. } = planned("a\nb\nc\nd\ne\nf", "a\nb\nc\nd\nE\nf") else { panic!() };
+        assert_eq!(parts[0].lines, [" b", " c", " d", "-e", "+E", " f"]);
+        let Body::Diff { parts, .. } = planned("", "new") else { panic!() };
+        assert_eq!(parts[0].lines, ["+new"]);
+        let Body::Diff { parts, .. } = planned("a\na", "a\na\na") else { panic!() };
+        assert_eq!(parts[0].lines, [" a", " a", "+a"]);
+    }
+
+    #[test]
+    fn reads_the_end_first_and_then_only_what_is_new() {
+        let path = std::env::temp_dir().join(format!("armstrong-talk-{}.jsonl", std::process::id()));
+        let line = |n: u32| json!({ "parentUuid": null, "type": "user", "message": { "content": format!("message {n} {}", "x".repeat(20_000)) } }).to_string() + "\n";
+        let blob = format!("{{\"type\":\"api-request-blob\",\"broken\":{}\n", "y".repeat(300_000));
+        let mut all: String = (0..200).map(line).collect();
+        all.push_str(&blob);
+        all.push_str(&line(200));
+        let half = line(201);
+        std::fs::write(&path, format!("{all}{}", &half[..50])).unwrap();
+
+        let number = |p: &Piece| match p {
+            Piece::You { said, .. } => match &said[0] { Said::Text { text } => text.split(' ').nth(1).unwrap().parse::<u32>().unwrap(), _ => panic!() },
+            _ => panic!(),
+        };
+        let len = path.metadata().unwrap().len();
+        let end = last(&path, len);
+        assert!(end.pieces.len() >= ENOUGH && end.from > 0);
+        assert_eq!((number(end.pieces.last().unwrap()), end.to), (200, all.len() as u64));
+        // The part before it ends where this one begins.
+        let before = last(&path, end.from);
+        assert_eq!((number(&before.pieces[0]), before.from), (0, 0));
+        assert_eq!(number(before.pieces.last().unwrap()) + 1, number(&end.pieces[0]));
+
+        std::fs::write(&path, format!("{all}{half}")).unwrap();
+        let len = path.metadata().unwrap().len();
+        let new = between(&path, end.to, len, true);
+        assert_eq!((new.pieces.len(), number(&new.pieces[0]), new.to), (1, 201, len));
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn leaves_out_what_was_taken_back() {
+        let path = std::env::temp_dir().join(format!("armstrong-back-{}.jsonl", std::process::id()));
+        let line = |id: &str, parent: &str, text: &str| json!({ "type": if text.starts_with("answer") { "assistant" } else { "user" }, "uuid": id, "parentUuid": parent, "isMeta": text == "note", "message": { "content": [{ "type": "text", "text": text }] } }).to_string() + "\n";
+        let lines = [line("a", "", "one"), line("b", "a", "answer 1"), line("c", "b", "two"), line("d", "c", "answer 2"), line("e", "b", "two again"), line("f", "e", "answer 3"), line("g", "b", "note"), line("h", "g", "three"), line("i", "h", "answer 4")];
+        let at = |n: usize| lines[..n].iter().map(String::len).sum::<usize>() as u64;
+        std::fs::write(&path, lines.concat()).unwrap();
+        let back = |part: &Part| part.pieces.iter().zip(&part.places).filter_map(|(p, (at, _))| if let Piece::Back { to } = p { Some((*to, *at)) } else { None }).collect::<Vec<_>>();
+        let len = path.metadata().unwrap().len();
+        assert_eq!(back(&between(&path, 0, len, true)), [(at(2), at(4)), (at(2), at(6))]);
+        // The line that it goes on from was read before.
+        assert_eq!(back(&between(&path, at(4), at(5), true)), [(at(2), at(4))]);
+        assert_eq!(back(&between(&path, at(5), len, true)), [(at(2), at(6))]);
+        assert_eq!(back(&between(&path, at(7), len, true)), []);
+        // Steps at the same time also go on from an earlier line, but nothing was taken back.
+        let steps = [line("a", "", "one"), line("b", "a", "answer 1"), line("c", "b", "answer 2"), line("d", "b", "two")];
+        std::fs::write(&path, steps.concat()).unwrap();
+        assert_eq!(back(&between(&path, 0, path.metadata().unwrap().len(), true)), []);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn messages_that_wait_and_pull_requests() {
+        assert_eq!(of(json!({ "type": "queue-operation", "operation": "enqueue", "content": "next" })), [Piece::Wait { text: "next".into() }]);
+        assert_eq!(of(json!({ "type": "queue-operation", "operation": "enqueue", "content": "<task-notification>x" })), [Piece::Wait { text: "<task-notification>x".into() }]);
+        assert_eq!(of(json!({ "type": "queue-operation", "operation": "dequeue" })), [Piece::Next { text: None }]);
+        assert_eq!(of(json!({ "type": "attachment", "attachment": { "type": "queued_command", "prompt": "next" } })), [you("next")]);
+        assert_eq!(of(json!({ "type": "pr-link", "prNumber": 12, "prUrl": "https://github.com/a/b/pull/12" })), [Piece::Link { name: "PR #12".into(), url: "https://github.com/a/b/pull/12".into() }]);
+        assert_eq!(of(json!({ "type": "pr-link", "prNumber": 12, "prUrl": "javascript:x" })), []);
+    }
+
+    #[test]
+    fn names_models() {
+        assert_eq!(model_name("claude-opus-5-5").unwrap(), "Opus 5.5");
+        assert_eq!(model_name("claude-haiku-4-5-20251001").unwrap(), "Haiku 4.5");
+        assert_eq!(model_name("claude-fable-5-2[1m]").unwrap(), "Fable 5.2");
+        assert_eq!(model_name("<synthetic>"), None);
+    }
+
+    #[test]
+    fn answers_a_question() {
+        let said = |input: Value| yes(&input)["hookSpecificOutput"]["decision"].clone();
+        assert_eq!(said(Value::Null), json!({ "behavior": "allow" }));
+        assert_eq!(said(json!({ "a": 1 })), json!({ "behavior": "allow", "updatedInput": { "a": 1 } }));
+    }
+
+    /// `ARMSTRONG_TALK=<session id> cargo test -- --ignored counts` reads a real conversation and prints only counts.
+    #[test]
+    #[ignore]
+    fn counts_a_real_conversation() {
+        let id = std::env::var("ARMSTRONG_TALK").unwrap();
+        let mut counts = std::collections::BTreeMap::<String, usize>::new();
+        let (mut before, mut parts, mut yours, mut gone) = (None, 0, vec![], vec![]);
+        loop {
+            let part = read(&id, None, before).unwrap();
+            for (piece, (place, _)) in part.pieces.iter().zip(&part.places) {
+                match piece {
+                    Piece::Back { to } => gone.push((*to, *place)),
+                    piece if piece.is_yours() => yours.push(*place),
+                    _ => {}
+                }
+                let value = serde_json::to_value(piece).unwrap();
+                *counts.entry(format!("{} {}", str_of(&value, "kind"), str_of(&value, "act"))).or_default() += 1;
+            }
+            parts += 1;
+            if part.from == 0 {
+                break;
+            }
+            before = Some(part.from);
+        }
+        let left = yours.iter().filter(|at| !gone.iter().any(|(from, to)| (from..to).contains(at))).count();
+        println!("COUNTS {parts} parts, {left} of your {} messages still count, {counts:?}", yours.len());
+    }
+}

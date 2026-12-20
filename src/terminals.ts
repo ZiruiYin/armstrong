@@ -7,6 +7,8 @@ import '@xterm/xterm/css/xterm.css';
 import * as engine from './engine';
 import { isMac } from './engine';
 import { ScrollBar } from './scrollBar';
+import type { News } from './talk';
+import { flash } from './ui';
 
 /* One terminal per tab. They live outside React, so switching tabs never disturbs what is in them. */
 
@@ -27,9 +29,11 @@ const PASTE = '\x1b[200~';
 export function stillUnsent(before: number, data: string): number {
   if (data.startsWith(PASTE)) return before + data.length;
   if (data.startsWith('\x1b')) return before; // Arrow keys, the mouse, answers to the program's questions.
+  if (/^\x7f+$/.test(data)) return Math.max(0, before - data.length);
+  if (/^[\x00-\x1f]$/.test(data) && !/[\r\n\t\x03\x15]/.test(data)) return before; // Keys such as Ctrl+O.
   const end = Math.max(data.lastIndexOf('\r'), data.lastIndexOf('\x03'), data.lastIndexOf('\x15'));
   if (end >= 0) return data.length - end - 1;
-  return data === '\x7f' ? Math.max(0, before - 1) : before + data.length;
+  return before + data.length;
 }
 
 export class Screen {
@@ -42,7 +46,10 @@ export class Screen {
   private open = false;
   private undrawn = 0;
   private toSend = '';
-  private sending = false;
+  private sending: Promise<void> | null = null;
+  /** Something was drawn, and something was reported by Claude. */
+  onDrawn: () => void = () => undefined;
+  onNews: (news: News) => void = () => undefined;
   /** Letters typed since the last Enter. More than 0 means there may be unsent text. */
   unsent = 0;
 
@@ -94,7 +101,10 @@ export class Screen {
     let held = false;
     this.el.addEventListener('mousedown', () => {
       held = true;
-      window.addEventListener('mouseup', () => { held = false; }, { capture: true, once: true });
+      window.addEventListener('mouseup', (e) => {
+        held = false;
+        if (e.button === 0) setTimeout(() => this.copyMarked());
+      }, { capture: true, once: true });
     }, true);
     this.term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => {
       const mode = this.term.modes.mouseTrackingMode;
@@ -122,6 +132,12 @@ export class Screen {
     return true;
   }
 
+  /** Highlighting copies, as in PowerShell. The highlight stays. */
+  private copyMarked(): void {
+    const text = this.term.getSelection();
+    if (text.trim()) void navigator.clipboard.writeText(text).then(() => flash('Copied'), () => undefined);
+  }
+
   private copy(): boolean {
     const text = this.term.getSelection();
     if (!text) return false;
@@ -145,21 +161,26 @@ export class Screen {
     this.unsent = stillUnsent(this.unsent, data);
     this.bar.sent(data);
     this.toSend += data;
-    if (!this.sending) void this.flush();
+    this.sending ??= this.flush();
   }
 
   private async flush(): Promise<void> {
-    this.sending = true;
     while (this.toSend) {
       const data = this.toSend;
       this.toSend = '';
       await engine.tabWrite(this.tabId, data).catch(() => undefined);
     }
-    this.sending = false;
+    this.sending = null;
   }
 
   type(text: string): void {
     this.send(text);
+  }
+
+  /** The same, and wait until the program has it. */
+  async write(text: string): Promise<void> {
+    this.send(text);
+    await this.sending;
   }
 
   /** Put it on the page. Its size is only known from then on. */
@@ -189,12 +210,13 @@ export class Screen {
     this.open = true;
     run = await engine.tabOpen(this.tabId, cwd, size, claude, (bytes) => {
       this.term.write(bytes, () => {
+        this.onDrawn();
         this.undrawn += bytes.length;
         if (this.undrawn < REPORT_EVERY || !run) return;
         void engine.tabDrawn(this.tabId, run, this.undrawn);
         this.undrawn = 0;
       });
-    }).catch((e: unknown) => {
+    }, (news) => this.onNews(news)).catch((e: unknown) => {
       this.open = false;
       throw e;
     });

@@ -1,16 +1,19 @@
 import { emit, emitTo } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { readAgain, reading } from './check-reading';
 import * as engine from './engine';
 import { ageBar, apply, difference, newProject, nothing, recentProjects, type Saved, type Tab } from './model';
 import * as store from './store';
+import { talkFor } from './talk';
 import { allScreens, findScreen, type Screen } from './terminals';
 
 /* The automatic check. It runs inside the real window, on Windows and on Mac, with a stand-in for
-   Claude. `node test/app.mjs` starts it twice: the second time everything has to be back. */
+   Claude. `node test/app.mjs` starts it twice: the second time everything has to be back. These look at the
+   real terminal. The reading view has a check of its own, in check-reading.ts. */
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function until(what: string, fn: () => unknown, ms = 20_000): Promise<void> {
+export async function until(what: string, fn: () => unknown, ms = 20_000): Promise<void> {
   for (const end = Date.now() + ms; Date.now() < end; await wait(50)) {
     if (fn()) return;
     // Nobody is there to answer. A question that was not expected is a mistake.
@@ -22,8 +25,8 @@ async function until(what: string, fn: () => unknown, ms = 20_000): Promise<void
   throw new Error(`Waited for: ${what}\nScroll bar: ${findScreen(tab()?.id)?.bar.belief()}\n${JSON.stringify({ runs, prompts, running })}\n${screens.join('\n')}`);
 }
 
-const project = () => store.activeProject(store.now())!;
-const tab = (): Tab | undefined => store.activeTab(project());
+export const project = () => store.activeProject(store.now())!;
+export const tab = (): Tab | undefined => store.activeTab(project());
 const text = () => (findScreen(tab()?.id)?.text() ?? '').replace(/\s+/g, ' ');
 // Long words are cut at the edge of the terminal, so compare without spaces.
 const shows = (word: string) => text().replaceAll(' ', '').includes(word.replaceAll(' ', ''));
@@ -111,9 +114,11 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   const right = on('.version')!.getBoundingClientRect().right;
   if (window.innerWidth - right > 4) throw new Error('The version is not at the right edge');
   done('shows the version at the top right');
-  await until('its own letters', () => [...document.fonts].some((f) => f.family === 'Jost' && f.status === 'loaded'));
+  await until('its own letters', () => [...document.fonts].some((f) => f.family === 'Commissioner' && f.status === 'loaded'));
   done('loads its own letters');
 
+  if (talkFor(tab()!.id).way !== 'reading') throw new Error('It should begin with the reading view');
+  talkFor(tab()!.id).setWay('terminal');
   await until('a new session in the home folder', () => shows('STAND-IN ready: new') && status() === 'new');
   done('opens at the home folder with one session');
 
@@ -550,7 +555,8 @@ export async function run(folder: string, isFirst: boolean): Promise<void> {
   let failed: string | null = null;
   try {
     const done = (what: string) => void passed.push(what);
-    await (isFirst ? first(folder, done) : second(done));
+    if (folder.includes('armstrong-reading-')) await (isFirst ? reading(folder, done) : readAgain(done));
+    else await (isFirst ? first(folder, done) : second(done));
   } catch (e) {
     failed = e instanceof Error ? e.message : String(e);
   }

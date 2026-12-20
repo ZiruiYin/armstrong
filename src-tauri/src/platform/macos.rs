@@ -53,26 +53,32 @@ fn claude_line(args: &[String]) -> String {
     format!("{} {}", claude_word(), args.join(" "))
 }
 
-fn in_login_shell(line: &str, cwd: &Path) -> std::io::Result<Output> {
+fn in_login_shell(line: &str, cwd: &Path, input: &str) -> std::io::Result<Output> {
     answer_of(
         Command::new(login_shell())
             .args(["-l", "-i", "-c", line])
             .current_dir(cwd)
             .env_clear()
             .envs(ENV.iter().map(|(k, v)| (k, v))),
+        input,
     )
 }
 
 /// Run Claude without a window and return what it printed.
 pub fn run_claude(args: &[&str], cwd: &Path) -> std::io::Result<Output> {
+    ask_claude(args, cwd, "")
+}
+
+/// The same, with something for it to read.
+pub fn ask_claude(args: &[&str], cwd: &Path, input: &str) -> std::io::Result<Output> {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    in_login_shell(&claude_line(&args), cwd)
+    in_login_shell(&claude_line(&args), cwd, input)
 }
 
 pub fn claude_found() -> bool {
     env::var_os("ARMSTRONG_CLAUDE").is_some()
         || dirs::home_dir().is_some_and(|h| h.join(".local/bin/claude").is_file())
-        || in_login_shell("command -v claude", Path::new("/")).is_ok_and(|o| o.status.success())
+        || in_login_shell("command -v claude", Path::new("/"), "").is_ok_and(|o| o.status.success())
 }
 
 /// Make `link` lead to `folder`.

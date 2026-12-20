@@ -14,7 +14,18 @@ const paths = {
   dots: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   panelLeft: 'M2 3h12v10H2zM6 3v10',
   panelRight: 'M2 3h12v10H2zM10 3v10',
+  file: 'M4 2h5l3 3v9H4zM9 2v3h3',
+  search: 'M7 2.8a4.2 4.2 0 100 8.4 4.2 4.2 0 000-8.4zM10.2 10.2l3.3 3.3',
+  run: 'M3 4l4 4-4 4M8.5 12H13',
+  globe: 'M8 2a6 6 0 100 12A6 6 0 008 2zM2 8h12M8 2c2.4 2.4 2.4 9.6 0 12M8 2c-2.4 2.4-2.4 9.6 0 12',
+  book: 'M8 4C6.5 3 4.5 3 2.5 3.3v9c2-.3 4-.3 5.5.7 1.5-1 3.5-1 5.5-.7v-9C11.5 3 9.5 3 8 4zM8 4v9',
+  plug: 'M6 2v3.5M10 2v3.5M4 5.5h8V8a4 4 0 01-8 0zM8 12v2.5',
+  picture: 'M2 3h12v10H2zM2 11l3.5-3.5 3 3 2-2L14 12M10.5 6h.01',
+  branch: 'M4.5 2.5v11M4.5 10c0-3 7-1.5 7-5M11.5 5V2.5',
+  list: 'M3 4h.5M3 8h.5M3 12h.5M6.5 4H13M6.5 8H13M6.5 12H13',
 };
+
+export type IconName = keyof typeof paths;
 
 export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: number }) {
   return (
@@ -22,6 +33,20 @@ export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: num
       <path d={paths[name]} />
     </svg>
   );
+}
+
+let flashing: HTMLElement | undefined;
+
+/** A word that goes away by itself. For messages that matter there is `notice`. */
+export function flash(text: string): void {
+  flashing?.remove();
+  const el = document.createElement('div');
+  flashing = el;
+  el.className = 'notice flash';
+  el.setAttribute('role', 'status');
+  el.textContent = text;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 1400);
 }
 
 export function Dot({ status }: { status: Status }) {

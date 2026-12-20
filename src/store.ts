@@ -6,6 +6,7 @@ import {
   apply, combine, difference, firstTime, folderName, moved, newProject, nothing, projectUpToDate, samePath, uid, upToDate,
   type Addon, type AddonKind, type Addons, type Folder, type Known, type Live, type Now, type Patch, type Project, type Saved, type Selection, type Session, type Status, type Tab,
 } from './model';
+import { dropTalk, talkFor } from './talk';
 import { allScreens, dropScreen, findScreen, screenFor } from './terminals';
 
 /* Everything the screen shows, and everything that can be done to it. */
@@ -207,7 +208,12 @@ export async function startTab(tabId: string, how: 'claude' | 'copy' = 'claude')
     const start: engine.Start = { sessionId: tab.sessionId, skillsFolder, addons: known?.addons ?? nothing() };
     if (tab.copyOf) start.copyOf = tab.copyOf;
     if (known?.renamedAt) start.name = known.title;
-    await screenFor(tabId, now().saved.fontSize).start(project.path, now().claudeFound ? start : null);
+    const screen = screenFor(tabId, now().saved.fontSize);
+    const talk = talkFor(tabId);
+    screen.onNews = talk.hear;
+    screen.onDrawn = talk.drawn;
+    talk.restarted();
+    await screen.start(project.path, now().claudeFound ? start : null);
     if (!homeOf(tabId)) return void engine.tabClose(tabId); // Closed while it was starting.
     setRun(tabId, { state: 'open', skillsFolder });
   } catch (e) {
@@ -239,6 +245,7 @@ export function startOver(tabId: string): void {
 function endTab(tabId: string): void {
   findScreen(tabId)?.stopped();
   dropScreen(tabId);
+  dropTalk(tabId);
   set({ runs: without(now().runs, tabId), ticks: without(now().ticks, tabId), queued: now().queued.filter((q) => q !== tabId) });
 }
 

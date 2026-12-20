@@ -13,23 +13,26 @@ pub use macos::*;
 use crate::procs::{Procs, end_now};
 use std::env;
 use std::ffi::OsString;
-use std::io;
+use std::io::{self, Write};
 use std::process::{Command, Output, Stdio};
 use std::sync::Mutex;
 
 /// Questions to Claude that have no answer yet, by process number. Nothing once Armstrong is closing.
 static ASKING: Mutex<Option<Vec<u32>>> = Mutex::new(Some(Vec::new()));
 
-/// Run this and return what it printed.
-fn answer_of(cmd: &mut Command) -> io::Result<Output> {
-    let child = {
+/// Run this, tell it `input`, and return what it printed.
+fn answer_of(cmd: &mut Command, input: &str) -> io::Result<Output> {
+    let mut child = {
         let mut asking = ASKING.lock().unwrap();
         let Some(asking) = asking.as_mut() else { return Err(io::Error::other("Armstrong is closing.")) };
-        let child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let child = cmd.stdin(if input.is_empty() { Stdio::null() } else { Stdio::piped() }).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
         asking.push(child.id());
         child
     };
     let pid = child.id();
+    if let Some(mut to) = child.stdin.take() {
+        let _ = to.write_all(input.as_bytes()); // It ends here, so the program knows that this is all.
+    }
     let answer = child.wait_with_output();
     if let Some(asking) = ASKING.lock().unwrap().as_mut() {
         asking.retain(|&p| p != pid);

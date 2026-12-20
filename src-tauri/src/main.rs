@@ -2,22 +2,23 @@
 #![windows_subsystem = "windows"]
 
 mod claude;
+mod files;
 mod platform;
 mod procs;
 mod state;
 mod tabs;
 
-use claude::{addons, live, sessions, skills_folder, start::Start};
+use claude::{addons, history, hooks::Hooks, live, sessions, skills_folder, start::{self, Start}, talk};
 use serde::Serialize;
 use serde_json::Value;
 use state::{Claim, Patch, Place, Saved, Window};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 use tabs::Tabs;
-use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{
     AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -134,16 +135,19 @@ fn tab_open(
     window: WebviewWindow,
     tabs: State<Tabs>,
     saved: State<Saved>,
+    hooks: State<Hooks>,
     tab_id: String,
     cwd: String,
     size: Size,
     claude: Option<Start>,
     screen: Channel<InvokeResponseBody>,
+    news: Channel<Value>,
 ) -> Result<u32, String> {
     if !Path::new(&cwd).is_dir() {
         return Err(format!("The folder {cwd} is not there any more."));
     }
-    let args = claude.map(|c| c.args(saved.dir())).transpose()?;
+    let args = claude.map(|c| c.args(saved.dir(), hooks.settings(&tab_id))).transpose()?;
+    hooks.listen(&tab_id, move |v| drop(news.send(v)));
     let run = tabs.open(&app, window.label(), tab_id, Path::new(&cwd), (size.cols, size.rows), args.as_deref(), screen)?;
     if !saved.has_window(window.label()) {
         tabs.close_window(window.label()); // It closed while this was starting.
@@ -169,8 +173,69 @@ fn tab_resize(tabs: State<Tabs>, tab_id: String, size: Size) {
 }
 
 #[tauri::command(async)]
-fn tab_close(tabs: State<Tabs>, tab_id: String) {
+fn tab_close(tabs: State<Tabs>, hooks: State<Hooks>, tab_id: String) {
+    hooks.forget(&tab_id);
     tabs.close(&tab_id);
+}
+
+/// Your yes to something that Claude asked through its hooks. `input` has your answers, if it asked for those.
+#[tauri::command]
+fn allow(hooks: State<Hooks>, ask: u32, input: Value) {
+    hooks.allow(ask, &input);
+}
+
+/// A question was answered in Claude's own terminal.
+#[tauri::command]
+fn let_go(hooks: State<Hooks>, ask: u32) {
+    hooks.let_go(ask);
+}
+
+/// The end of a conversation, what was added `since`, or the part `before` a place in its file.
+#[tauri::command(async)]
+fn talk_read(id: String, since: Option<u64>, before: Option<u64>) -> Option<talk::Part> {
+    talk::read(&id, since, before)
+}
+
+#[tauri::command(async)]
+fn talk_picture(id: String, at: u64, nth: usize) -> Option<String> {
+    talk::picture(&id, at, nth)
+}
+
+/// What you typed to Claude in this project before.
+#[tauri::command(async)]
+fn typed_before(cwd: String) -> Vec<String> {
+    history::typed_in(&cwd)
+}
+
+#[tauri::command(async)]
+fn claude_version() -> Option<String> {
+    let said = platform::run_claude(&["--version"], &env::temp_dir()).ok()?.stdout;
+    String::from_utf8_lossy(&said).split_whitespace().next().map(str::to_string)
+}
+
+/// What each of Claude's commands can be given, and its other names.
+#[tauri::command(async)]
+fn command_hints(cwd: String, saved: State<Saved>) -> BTreeMap<String, start::Extra> {
+    start::command_hints(saved.dir(), Path::new(&cwd)).unwrap_or_default()
+}
+
+#[tauri::command(async)]
+fn project_files(cwd: String) -> Vec<String> {
+    files::in_project(Path::new(&cwd))
+}
+
+#[tauri::command(async)]
+fn folders(path: String) -> Vec<String> {
+    files::folders_in(Path::new(&path))
+}
+
+/// Writes a pasted picture down and says where.
+#[tauri::command(async)]
+fn keep_picture(request: Request, saved: State<Saved>) -> Result<String, String> {
+    let InvokeBody::Raw(bytes) = request.body() else { return Err("That is not a picture.".into()) };
+    let kind = request.headers().get("kind").and_then(|k| k.to_str().ok()).unwrap_or_default();
+    let file = files::keep_picture(saved.dir(), bytes, kind).map_err(|e| format!("Could not keep the picture: {e}"))?;
+    Ok(file.to_string_lossy().into_owned())
 }
 
 #[tauri::command(async)]
@@ -236,6 +301,16 @@ fn pick_folder(window: WebviewWindow, title: String, start: Option<String>) -> O
     }
     let picked = dialog.blocking_pick_folder()?.into_path().ok()?;
     Some(picked.to_string_lossy().into_owned())
+}
+
+#[tauri::command(async)]
+fn pick_files(window: WebviewWindow, title: String, start: Option<String>) -> Vec<String> {
+    let mut dialog = window.dialog().file().set_title(title).set_parent(&window);
+    if let Some(dir) = start {
+        dialog = dialog.set_directory(dir);
+    }
+    let picked = dialog.blocking_pick_files().unwrap_or_default();
+    picked.into_iter().filter_map(|f| Some(f.into_path().ok()?.to_string_lossy().into_owned())).collect()
 }
 
 #[tauri::command(async)]
@@ -427,8 +502,10 @@ fn main() {
         .manage(Running::default())
         .manage(ScreenReady::default())
         .manage(Front::default())
+        .manage(Hooks::open())
         .setup(move |app| {
             let dir = test_dir.unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("Armstrong"));
+            files::drop_old_pictures(&dir);
             app.manage(Saved::open(dir));
             platform::menu(app)?;
             open_windows(app.handle())?;
@@ -446,6 +523,16 @@ fn main() {
             tab_drawn,
             tab_resize,
             tab_close,
+            allow,
+            let_go,
+            talk_read,
+            talk_picture,
+            typed_before,
+            claude_version,
+            command_hints,
+            project_files,
+            folders,
+            keep_picture,
             list_sessions,
             session_exists,
             session_lines,
@@ -457,6 +544,7 @@ fn main() {
             read_plugin_folder,
             missing,
             pick_folder,
+            pick_files,
             open_link,
             quit
         ])

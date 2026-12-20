@@ -11,6 +11,8 @@ import { Cover, TerminalView } from './TerminalView';
 import { isMac } from './engine';
 import { dialogOpen, numberOf, useHeld } from './held';
 import { useTabDrag } from './tabDrag';
+import { give } from './Box';
+import { findTalk, focusTab } from './talk';
 import { findScreen } from './terminals';
 import { Dot, Icon, InlineEdit, Menu } from './ui';
 
@@ -45,7 +47,7 @@ function shortcut(e: KeyboardEvent): (() => void) | null {
 const browserKey = (e: KeyboardEvent): boolean =>
   /^F\d+$/.test(e.key) || ((e.ctrlKey || e.metaKey) && 'rpfgjsu'.includes(e.key.toLowerCase()));
 
-const backToTerminal = () => findScreen(activeTab(activeProject(now()))?.id)?.term.focus();
+const backToTerminal = () => focusTab(activeTab(activeProject(now()))?.id);
 
 export default function App() {
   const s = useStore();
@@ -57,6 +59,7 @@ export default function App() {
   const [settings, setSettings] = useState(false);
   const draggable = useTabDrag(moveProject, backToTerminal);
   const numbered = useHeld();
+  const [dropping, setDropping] = useState(false);
   const shown = s?.saved.activeProject;
 
   // With many projects the tab may be out of sight. Scrolling gives back a promise in newer browsers, and
@@ -74,12 +77,16 @@ export default function App() {
       if (act) e.stopPropagation();
       act?.();
     };
-    const noMenu = (e: Event) => !(e.target as Element).closest('input') && e.preventDefault();
+    const noMenu = (e: Event) => !(e.target as Element).closest('input, textarea') && e.preventDefault();
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('contextmenu', noMenu);
     const files = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      setDropping(payload.type === 'enter' || payload.type === 'over');
       if (payload.type !== 'drop' || !payload.paths.length) return;
-      const screen = findScreen(activeTab(activeProject(now()))?.id);
+      const tabId = activeTab(activeProject(now()))?.id;
+      const talk = findTalk(tabId);
+      if (talk?.focusBox) return give(talk, payload.paths);
+      const screen = findScreen(tabId);
       screen?.term.paste(payload.paths.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(' '));
       screen?.term.focus();
     });
@@ -141,7 +148,7 @@ export default function App() {
                     </div>
                   </Cover>
                 ) : tab ? (
-                  <TerminalView key={tab.id} s={s} project={project} tab={tab} />
+                  <TerminalView key={tab.id} s={s} project={project} tab={tab} over={dropping} />
                 ) : (
                   <div className="nothing">
                     <p>No session is open.</p>

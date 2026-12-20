@@ -1,7 +1,7 @@
 # Armstrong features
 
-**Version 0.4.0.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 has not been built
-there yet. Nobody has used it on a Mac with real Claude.
+**Version 0.5.0.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and 0.5.0 have not
+been built there yet. Nobody has used it on a Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
 
@@ -40,6 +40,30 @@ Claude), **built, not tried**, **not built yet**.
 | Gear: starting plugins, MCP servers and skills for new sessions | works | built, not tried |
 | A moved folder keeps its tab, and offers Find folder or Remove project | works | built, not tried |
 
+## Reading and writing (in a session)
+
+The real Claude still runs in its own terminal, behind this. **Terminal**, next to the title, shows it at any time.
+
+| Feature | Windows | Mac |
+|---|---|---|
+| What Claude says is text to read, with headings, lists, tables and code. It appears while Claude writes it | works | not built yet |
+| Each step is one closed line: what Claude ran, read or changed, and how it went. Open it to see everything | works | not built yet |
+| Uses the whole width of the window | works | not built yet |
+| Highlight text to copy it, in the conversation and in the terminal | works | not built yet |
+| A box to type in. Shift+Enter makes a new line, and all other keys go to Claude as before | works | not built yet |
+| `/` lists all of Claude's commands and your skills, with what they do, also by their other names | works | not built yet |
+| `@` lists the files of the project; `/add-dir` lists folders; `!` runs a shell command | works | not built yet |
+| Paste a picture into the box | works | not built yet |
+| Drop files on the window to give them to Claude | built, not tried | not built yet |
+| Claude's questions are asked in the box, with Claude's own answers. Or say no in your own words | works | not built yet |
+| Plans are shown to read. Accept them, or say what to change | works | not built yet |
+| Messages you send while Claude works wait above the box; the up arrow takes them back | works | not built yet |
+| Esc stops Claude. Esc twice goes back to an earlier message | works | not built yet |
+| The mode, the model and the effort are under the box. Click to change them | works | not built yet |
+| Claude's own screens, such as `/model`, `/resume` and `/usage`, open as Claude draws them, and then you are back | works | not built yet |
+| A pull request that Claude made is a link, as in Claude | checked | not built yet |
+| A long conversation opens at its end, and the rest comes when you scroll up | checked | not built yet |
+
 ## Session tabs and terminal
 
 | Feature | Windows | Mac |
@@ -49,10 +73,9 @@ Claude), **built, not tried**, **not built yet**.
 | Drag a tab to another place in the row; the order comes back next time | works | built, not tried |
 | Rename from the tab or the title | works | checked |
 | Leaving Claude leaves a normal prompt; Start Claude brings it back | works | checked |
-| Shift+Enter makes a new line | works | built, not tried |
-| Drag the bar at the right to scroll, or click beside it to jump there. In a long Claude session the middle is close, not exact; the top and the end are exact | works | built, not tried |
-| Drag over text in Claude to copy it; pasting several lines does not send them | works | built, not tried |
-| Pasting a picture | built, not tried | built, not tried |
+| In the terminal: drag the bar at the right to scroll, or click beside it to jump there. In a long Claude session the middle is close, not exact; the top and the end are exact | works | built, not tried |
+| Pasting several lines in the terminal does not send them | works | built, not tried |
+| Pasting a picture in the terminal | built, not tried | built, not tried |
 | Typing Chinese with an input method | built, not tried | built, not tried |
 
 ## Plugins, MCP servers and skills (left panel)
@@ -86,7 +109,10 @@ Claude), **built, not tried**, **not built yet**.
 
 - After closing, a half-finished reply, unsent text and other running commands do not come back.
 - Claude deletes conversations after 30 days. An older tab offers a new session instead.
-- The sessions list reads files that a Claude update could change.
+- The sessions list and the reading view read files, and a screen, that a Claude update could change. If the
+  reading view is ever wrong, **Terminal** has the real thing.
+- The first time in a project, the list behind `/` takes about ten seconds to appear: a second Claude, out of sight, opens its
+  own list to read it. It is never asked anything. The list is read again once a day, and after a Claude update.
 - A tick can leave an MCP server out of a session, but cannot bring back one you switched off with `/mcp`.
   Servers that come with a plugin go on and off with it. Connectors from claude.ai are not listed.
 - A global skills folder chosen in Settings works in Armstrong only, not in a Claude started elsewhere.
@@ -94,6 +120,12 @@ Claude), **built, not tried**, **not built yet**.
 
 ## Changes
 
+- **0.5.0** (2026-12-19): a new way to read and to write. What Claude says is now text to read, in friendlier
+  letters, and each thing it does is one closed line that you can open. At the bottom is a box like on a web
+  page, with the same commands, skills, `@` files and folders as before. Claude's questions and plans come up in
+  that box, with Claude's own answers. Highlighting text copies it. The real Claude still runs behind this: the
+  **Terminal** button next to the title shows it, and screens like `/model` open there by themselves.
+  The letters are Commissioner, and Recursive Mono for code.
 - **0.4.0** (2026-12-18): more than one window. The new button next to the gear opens another Armstrong,
   which you can drag to another screen or desktop. Each project is open in one window: opening it in
   another takes you to the window that has it. To move one, close it here and open it there. Ctrl

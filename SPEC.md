@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.4.0, 2026-12-18. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.5.0, 2026-12-19. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -9,7 +9,8 @@ opens. Inside are your projects, each with tabs, and each tab is a real shell ru
 The text below describes Windows; section 9 lists what is different on a Mac.
 Close it and open it again, and the same projects and tabs come back.
 
-It does not imitate Claude or PowerShell. It runs them and draws the frame around them.
+It does not imitate Claude or PowerShell. It runs them, draws the frame around them, and shows what Claude says in
+a form that is easier to read.
 
 **Not in this version:** sessions that keep working after Armstrong closes, Linux, an
 installer for other people, and any of canvas-ide's drawing features.
@@ -21,6 +22,7 @@ installer for other people, and any of canvas-ide's drawing features.
 | Window | Its own desktop window, a real `.exe`, no server and no browser |
 | More windows | As many as you like, all of one program. A project is open in one of them, and is not moved: close it here, open it there |
 | Closing one of several windows | You are done with it: its projects close. **Close all windows** brings every one back next time |
+| Reading and writing | What Claude says is shown as text to read, and you type in a box. It shows what Claude shows, and adds nothing of its own. The real terminal is one click away |
 | New session (+) | Claude, already started inside PowerShell. Leaving Claude leaves you at `PS C:\...>` |
 | Closing | Everything stops, like PowerShell. Armstrong warns first only if Claude is working |
 | Where you type `armstrong` | Makes no difference. It always opens the same way |
@@ -64,8 +66,8 @@ installer for other people, and any of canvas-ide's drawing features.
 **Thrown away:** the pretend Claude (`engine.ts`), the sample data (`data.ts`), the fake terminal
 (`Terminal.tsx`) and the fake folder picker. Windows' own folder picker replaces the last one.
 
-The input line stays at the bottom because Claude draws it there in its full-screen mode, which is
-your current setting (`"tui": "fullscreen"`).
+In the terminal, the input line stays at the bottom because Claude draws it there in its full-screen mode, which
+is your current setting (`"tui": "fullscreen"`).
 
 ## 4. Behaviour
 
@@ -130,7 +132,38 @@ that were running, such as a dev server.
   key goes to Claude. Browser keys such as F5 are switched off. `Ctrl` with `+`, `-` or `0` changes the text size.
 - Closing a project's tab keeps its sessions and folders. Adding the same folder again brings them back.
 
-### The scroll bar
+### Reading and writing
+
+Claude runs in its terminal as always. The reading view lies over it. **Reading** and **Terminal**, at the right of
+the title, switch between the two, and what you typed goes along. Three things are put together (`src/talk.ts`):
+
+| From | What it gives |
+|---|---|
+| Claude's conversation file | Everything that was said and done. It has the last word, but it is a little late |
+| Claude's hooks | What it says and does at this moment, and its questions |
+| The picture in its terminal | If it is working, the mode, its own choices for a question, its notes, and what is typed in its box |
+
+- **Nothing is hidden without a sign.** A tool that Armstrong does not know gets a line too, with all it was given and
+  gave back. A screen that only Claude can draw is shown as Claude draws it: the terminal comes forward when
+  Claude's box goes away, and the reading view comes back with the box. Notes that Claude hides are not shown here either.
+- **Everything that folds starts closed.** There is no button to open all of it; for that there is the terminal.
+- **Sending.** Your text is typed into Claude's own box, in pieces of at most 240 letters, because Claude shows a
+  longer one as a paste. Between two lines goes Ctrl+J. Then Armstrong waits until Claude has drawn it, and presses Enter. A key you press
+  meanwhile waits for that. Claude's box is emptied first: what was in it comes to yours.
+- **Questions.** Claude tells a hook what it wants to do, and shows its own dialog at the same time. Your choice is
+  pressed in that dialog, so it is always one of Claude's own. The first answer counts, also one given in the
+  terminal. No in your own words is Claude's No, and then your words as a message. The answers to a set of
+  questions go back through the hook. An Enter within 0.7 seconds after a question comes up does not answer it: it was meant for your message.
+- **The list behind `/`.** Claude tells other programs about a part of its commands only. So a second Claude, out
+  of sight, opens its own list and walks through it once (`src/menu.ts`). It is asked nothing, so it costs
+  nothing, runs no hooks, and does not show up on your other devices. The list is kept for a day, for each project and selection.
+  Their other names, and what belongs after them, come from what Claude tells other programs.
+- **Taking back.** What you take back, or go back before, stays in Claude's file as a side branch. Armstrong follows
+  the links between the lines, and leaves it out, as Claude does.
+- **Long conversations.** The last megabyte is read first, and the part before it when you scroll up.
+- Highlighting text copies it at once. Pulling across a step does not open it.
+
+### The scroll bar of the terminal
 
 - It sits in the empty strip at the right of the terminal and hides when there is nothing to scroll.
 - In a plain terminal, and in Claude's classic look, the terminal keeps the text, so the bar is exact.
@@ -155,8 +188,9 @@ that were running, such as a dev server.
 - Black is where you are: the open project, and the open tab, which runs into the terminal. Gold is what
   to press next. Both the open project and the gold button end in the point of a prompt, like the icon.
 - The bar behind a session grows with its age: quickly in the first hours, then slower, up to a month.
-- The letters are Jost, close to Futura, which is on the plaque that Apollo 11 left on the Moon. The file is
-  `src/fonts/jost.woff2` (26 KB, Latin only), under the SIL Open Font License. Other scripts come from the system.
+- The letters are Commissioner, which is plain but has a hand in it, and Recursive Mono for code. The files are in
+  `src/fonts/`, for Latin letters only, under the SIL Open Font License. Other scripts come from the system. The terminal keeps its own letters.
+- Where you type is light, and what Claude says is on black. Claude's steps are lines in grey, so that its words stand out.
 - The icon is drawn by `src-tauri/icons/art/moon.html`, which works out the light on a piece of Moon ground.
   Up to 64 pixels it is the simpler `small.svg`. `npm run icons` makes every file from these two.
 
@@ -224,6 +258,10 @@ that were running, such as a dev server.
 | MCP servers off | `deniedMcpServers` in that settings file | The setting is. Using it for one session is not spelled out, but it worked in my test |
 | Working, waiting or finished | Watch `~/.claude/sessions/`. Fall back to `claude agents --json` | Only the fallback |
 | List and titles | Read the start and end of each conversation file | **No** |
+| What was said and done | Read the conversation file, and after that only what was added | **No** |
+| What it does at this moment, and its questions | `http` hooks in that settings file, to an address on this computer with a secret in it | Yes |
+| Mode, choices, typed text, and all commands | Read the picture in the terminal (`src/claude.ts`) | **No** |
+| Hints for commands | `initialize`, as Claude's own SDK asks it | Only through the SDK |
 | Rename | Add one `custom-title` line to the conversation file, as Claude's own SDK does | Only through the SDK |
 | Plugins from a folder | `claude --plugin-dir <folder>` | Yes |
 | Order by most used | Usage counts in `~/.claude.json` | **No** |
@@ -241,7 +279,9 @@ files. So:
 - a test compares our list with Claude's own SDK, which has an option to match `/resume`. The SDK is
   used only for that test, because shipping it would mean shipping Node too;
 - if a file cannot be read, the session still appears, with its last known title. Opening and running
-  sessions does not depend on these files.
+  sessions does not depend on these files;
+- what is read from the picture in the terminal sits in one file, `src/claude.ts`. When it does not know a screen,
+  the terminal comes forward. And **Terminal** always works.
 
 ## 6. What is saved
 
@@ -293,7 +333,9 @@ copied here. They stay where Claude keeps them.
 
 **By itself, every time** (`npm test`, then `npm run test:app`). The second one opens the real window
 off the screen, twice, with a stand-in for Claude, and uses it: tabs, titles, renaming, fast typing,
-dragging, Save Selection, the closing question, a second window, and everything coming back. It also checks
+dragging, Save Selection, the closing question, a second window, and everything coming back. At the same time it
+does this with a second Armstrong for the reading view, where the stand-in has a screen, a file and hooks like Claude's:
+sending, steps, questions, plans, the lists, Claude's own screens, and long conversations. It also checks
 that nothing keeps running. `test/sessions.mjs` compares our list with Claude's own SDK: no differences in 116
 folders on this computer.
 
@@ -304,8 +346,14 @@ and opening it again. For the skills folder: no, then yes to the question about 
 starts without asking again, a skill that runs and reads its own file, one added while Claude runs, one
 switched off, and back to Claude's own folder.
 
-**Not tried yet:** a real picture paste (only that the right key is sent), a Chinese input method, the
-system's folder picker, bringing the window forward, and real Claude on a Mac.
+**By hand, with real Claude Code 2.1.352 on Windows**, for the reading view: an answer with all kinds of formatting, steps,
+questions (yes, no, no in words, all edits from now on, two at once, one from a helper), sets of questions, a plan that was
+changed and then accepted, messages that wait, stopping, going back, `/model`, `/resume`, `/usage`, `/clear`, `/compact`, `/exit`,
+a picture, long pastes, `!`, `@`, `/add-dir`, the editor with Ctrl+G, larger letters and a narrow window. The reader was
+compared with the links between the lines in 13 long conversations: the same messages in 12, and one more in the last.
+
+**Not tried yet:** a Chinese input method, dropping files with a real mouse, the system's folder picker, bringing the window forward, a pull
+request made by real Claude in the reading view, and real Claude on a Mac.
 
 ## 9. Windows and Mac
 

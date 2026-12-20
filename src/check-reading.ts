@@ -1,0 +1,252 @@
+import { project, tab, until as waitFor, wait } from './check';
+import { findMenu } from './menu';
+import { nothing } from './model';
+import * as store from './store';
+import { findTalk } from './talk';
+import { findScreen } from './terminals';
+
+/* The automatic check of the reading view and the box. It has a window of its own, next to the other check,
+   and a stand-in with a screen like Claude's. */
+
+const on = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector<T>(q);
+const all = (q: string) => [...document.querySelectorAll<HTMLElement>(q)];
+const talk = () => findTalk(tab()!.id)!;
+const area = () => on<HTMLTextAreaElement>('.box textarea')!;
+/** What can be read, one line for each part. */
+const parts = () => all('.talk > *').map((e) => e.textContent ?? '');
+const reads = (word: string) => parts().some((p) => p.includes(word));
+const rows = () => all('.box .row .name').map((e) => e.textContent);
+const terminal = () => findScreen(tab()!.id)!.text();
+/** It is done: the file has the end of it too. */
+const idle = () => ['time', 'command', 'shell', undefined].includes(talk().items.at(-1)?.kind) && talk().seen.box && talk().seen.working === null && store.statusOfTab(store.now(), tab()!) !== 'working';
+
+function write(text: string): void {
+  const el = area();
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, text);
+  el.setSelectionRange(text.length, text.length);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+const hit = (key: string, more: KeyboardEventInit = {}) => area().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }));
+
+/** Types it, sends it, and waits for the answer. */
+async function say(text: string, answer?: string): Promise<void> {
+  write(text);
+  await wait(30);
+  hit('Enter');
+  if (answer === undefined) return;
+  await until(`an answer to ${text.slice(0, 30)}`, () => reads(answer));
+  await until('Claude to be done', idle);
+}
+function must(ok: unknown, what: string): void {
+  if (!ok) throw new Error(`${what}\nIt reads: ${JSON.stringify(parts().slice(-6).map((p) => p.slice(0, 300)))}\nThe last step: ${step()}\nThe list: ${rows().join(', ')}\nThe box has: ${JSON.stringify(area()?.value)}\nThe terminal has:\n${terminal().trim().slice(-900)}`);
+}
+async function until(what: string, fn: () => unknown, ms?: number): Promise<void> {
+  await waitFor(what, fn, ms).catch((e) => must(false, String(e).split('\n')[0]!));
+}
+/** The last step, as it is shown on one line. */
+const step = () => all('.talk .step summary').at(-1)?.innerText.replace(/\s+/g, ' ').trim() ?? '';
+
+export async function reading(folder: string, done: (what: string) => void): Promise<void> {
+  await store.addProject(`${folder}/talking`, nothing());
+  await until('the reading view with its box', () => on('.reading') && area() && talk().seen.box);
+  must(talk().face === 'reading' && on('.start')?.textContent?.includes('Haiku 5.5'), 'A new session should begin with the reading view');
+
+  await say('hello there', 'HEARD "hello there"');
+  must(parts().filter((p) => p === 'hello there').length === 1 && parts().filter((p) => p.startsWith('HEARD')).length === 1, 'Everything should be there once');
+  await until('how long it took', () => reads('Took'));
+  await say('markdown', 'A heading');
+  must(on('.talk .prose h2, .talk .prose h3')?.textContent === 'A heading' && on('.talk td')?.textContent === '1' && on('.talk .prose strong')?.textContent === 'bold', 'The answer should have a heading, a table and bold words');
+  done('shows what Claude says as text to read, at once and only once');
+
+  const odd = `first line with "quotes", $x and ünïcödé 漢字 🙂\n\nthird line that ends with \\\n${'a long line '.repeat(60).trim()} @notes.txt`;
+  await say(odd, 'HEARD "first line');
+  const inFile = () => talk().items.findLast((i) => i.kind === 'you' && !i.heard);
+  await until('every letter in its file', () => { const i = inFile(); return i?.kind === 'you' && i.said.length === 1 && i.said[0]!.text === odd; });
+  const paste = Array.from({ length: 30 }, (_, i) => `pasted ${i}`).join('\n');
+  const clip = new DataTransfer();
+  clip.setData('text/plain', paste);
+  area().dispatchEvent(new ClipboardEvent('paste', { clipboardData: clip, bubbles: true, cancelable: true }));
+  await until('one thing for the long text', () => on('.chip')?.textContent?.includes('30 lines'));
+  await say('look at this', 'HEARD "look at this');
+  must(!on('.chip') && all('.mine').at(-1)?.textContent?.includes('Pasted text, 30 lines'), 'The long text should be one thing in the message');
+  done('sends every letter as you typed it, and a long pasted text as one thing');
+
+  await say('run npm test');
+  await until('a step that runs', () => step().startsWith('Running npm test'));
+  await until('a step that ran', () => /^Ran npm test 2 lines/.test(step()) && reads('It ran.'));
+  must(all('.talk details[open]').length === 0, 'Every step should start closed');
+  all('.talk .step summary').at(-1)!.click();
+  await until('what it printed', () => all('.talk .step').at(-1)?.textContent?.includes('one\ntwo'));
+  await until('Claude to be done', idle);
+  await say('request', 'Made it.');
+  must(all('.talk a').filter((a) => a.textContent!.includes('PR #12')).length === 1, 'One link to the pull request');
+  done('shows each step on one line, and what is in it when you open it');
+
+  await say('run npm test ask');
+  await until('its question', () => rows().length === 3 && rows()[1]!.includes('don\'t ask again'));
+  must(on('.list')?.textContent?.includes('npm test ask'), 'The question should say what it is about');
+  hit('1');
+  await until('the step after a yes', () => step().startsWith('Ran npm test ask') && !on('.row'));
+  await until('Claude to be done', idle);
+  await say('edit');
+  await until('its question about a file', () => rows().length === 3 && on('.ask-diff'));
+  write('use other words');
+  await wait(30);
+  hit('Enter');
+  await wait(750);
+  must(rows().length === 3 && area().value === 'use other words', 'An Enter just when the question comes is not an answer to it');
+  hit('Enter');
+  await until('the step after a no', () => step().startsWith('Wanted to edit notes.txt') && reads('HEARD "use other words"'));
+  await until('Claude to be done', idle);
+  must(!on('.row'), 'The question was answered');
+  await say('edit');
+  await until('the question again', () => rows().length === 3);
+  findScreen(tab()!.id)!.type('1');
+  await until('the answer that was given in the terminal', () => !on('.row') && /^Edited notes.txt ?\+1 ?−1$/.test(step()));
+  await until('Claude to be done', idle);
+  done('asks what Claude asks, with its own answers: a yes, a no in your words, or an answer in the terminal');
+
+  await say('ask');
+  await until('its first question', () => rows().join().startsWith('Red') && rows().length === 2);
+  hit('2');
+  await until('its second question', () => rows().length === 3 && rows()[0]!.startsWith('Apple'));
+  hit('1');
+  await until('one tick', () => all('.tick.full').length === 1);
+  hit('3');
+  await until('two ticks', () => all('.tick.full').length === 2);
+  hit('Enter');
+  await until('your answers', () => reads('You chose {"Which colour?":"Blue","Which fruits?":"Apple, Plum"}') && reads('Which colour?Blue'));
+  await until('Claude to be done', idle);
+  await say('plan');
+  await until('its plan', () => on('.plan h2, .plan h3')?.textContent === 'The plan' && rows().length === 3);
+  hit('2');
+  await until('the plan to be approved', () => !on('.plan') && step() === 'Plan The plan Approved' && reads('I will begin.'));
+  await until('Claude to be done', idle);
+  done('answers Claude\'s questions and plans in the box');
+
+  await say('long one');
+  await until('work', () => talk().seen.working !== null);
+  await say('and then this');
+  await until('a message that waits', () => on('.queue')?.textContent?.includes('and then this'));
+  hit('ArrowUp');
+  await until('the message back in the box', () => area().value === 'and then this' && !on('.queue'));
+  hit('Enter');
+  await until('the message to wait again', () => on('.queue') && !area().value);
+  await until('its answer', () => reads('HEARD "and then this"') && !on('.queue'), 15_000);
+  await until('Claude to be done', idle);
+  await say('long two');
+  await until('work', () => talk().seen.working !== null);
+  await wait(300);
+  hit('Escape');
+  await until('the message back, because Claude had not begun', () => area().value === 'long two' && idle());
+  must(!parts().includes('long two'), 'It was not said after all');
+  await say('something else', 'HEARD "something else"');
+  must(!parts().includes('long two'), 'It should stay away');
+  done('keeps messages for later, gives them back, and stops Claude');
+
+  await until('the list of commands', () => Object.keys(localStorage).some((k) => k.startsWith('menu ') && k.includes('talking') && findMenu(k)?.commands.length === 11), 40_000);
+  write('/');
+  await until('all of them in the box', () => rows().length === 11 && rows().includes('/cloud'));
+  write('/cos');
+  await until('one by its other name', () => on('.row.on')?.textContent?.startsWith('/usage (cost)'));
+  must(rows().length === 2, 'One more says it in its words');
+  write('/nothing-like-it');
+  await until('no row', () => !on('.row'));
+  hit('Enter');
+  await until('a word about it', () => reads('Unknown command: /nothing-like-it') && !area().value);
+  write('/eff');
+  await until('the command', () => on('.row.on')?.textContent?.startsWith('/effort'));
+  hit('Tab');
+  await until('it filled in', () => area().value === '/effort ');
+  await say('/effort high', 'Done with effort high');
+  write('/mod');
+  await until('the command', () => on('.row.on')?.textContent?.startsWith('/model'));
+  hit('Enter');
+  await until('its own screen', () => !on('.face') && on('.term-note.own') && terminal().includes('Select model'));
+  findScreen(tab()!.id)!.type('\x1b');
+  await until('the reading view again', () => on('.face') && reads('Kept model as Haiku 5.5'));
+  done('has all of Claude\'s commands, by every name, and shows its own screens');
+
+  write('see @not');
+  await until('the file', () => rows().includes('notes.txt'));
+  hit('Enter');
+  await until('its name in the box', () => area().value === 'see @notes.txt ');
+  write('/add-dir ');
+  await until('the folders next to it', () => rows().includes('beside'));
+  write('/add-dir bes');
+  await until('one folder', () => rows()[0] === 'beside');
+  hit('Enter');
+  await until('that folder', () => parts().some((p) => /Done with add-dir .*[\\/]beside/.test(p)));
+  write('!');
+  await until('the shell', () => on('.box.shell') && !area().value);
+  await say('echo from-the-shell');
+  await until('what it printed', () => reads('You ranecho from-the-shellfrom-the-shell') && !on('.box.shell'));
+  done('finds files and folders, and runs a shell command');
+
+  // Highlighting copies. Nothing of yours is touched: what would be copied stays here.
+  const copied: string[] = [];
+  const clipboard = navigator.clipboard;
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t: string) => (copied.push(t), Promise.resolve()) } });
+  const mark = (el: Element) => {
+    el.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
+    getSelection()!.selectAllChildren(el);
+    el.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true }));
+  };
+  mark(all('.mine')[0]!);
+  await until('the copy', () => copied.join() === 'hello there' && on('.flash')?.textContent === 'Copied');
+  const summary = all('.talk .step summary').at(-1)!;
+  const before = document.querySelectorAll('.talk details[open]').length;
+  mark(summary);
+  summary.click();
+  await wait(60);
+  must(document.querySelectorAll('.talk details[open]').length === before, 'Highlighting a step should not open it');
+  getSelection()!.removeAllRanges();
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+  done('copies what you highlight');
+
+  const way = (name: string) => all('.ways button').find((b) => b.textContent === name)!.click();
+  way('Terminal');
+  await until('the terminal', () => !on('.face') && !on('.term-note'));
+  findScreen(tab()!.id)!.type('typed there');
+  await until('it in the terminal', () => talk().seen.typed === 'typed there');
+  way('Reading');
+  await until('it in the box', () => area()?.value === 'typed there' && !talk().seen.typed);
+  await say('typed there and here', 'HEARD "typed there and here"');
+  const was = tab()!.sessionId;
+  await say('/clear');
+  await until('a new session', () => tab()!.sessionId !== was && !reads('HEARD'));
+  await say('after clear', 'HEARD "after clear"');
+  done('goes to the terminal and back, and follows /clear');
+
+  const twice = tab()!;
+  store.newSession(project().id);
+  await until('another session', () => tab()!.id !== twice.id && findTalk(tab()!.id)?.seen.box && on('.start'));
+  write('not sent yet');
+  store.showTab(project().id, twice.id);
+  await until('the first one', () => reads('HEARD "after clear"') && !area().value);
+  store.showTab(project().id, project().tabs.find((t) => t.id !== twice.id)!.id);
+  await until('what was typed in the other one', () => area().value === 'not sent yet');
+  write('');
+  await store.closeTab(tab()!.id, true);
+  await until('one tab', () => project().tabs.length === 1);
+  done('each tab keeps its own words');
+  await say('many', 'So many.');
+}
+
+export async function readAgain(done: (what: string) => void): Promise<void> {
+  await until('what was said last', () => findTalk(tab()?.id)?.seen.box && reads('So many.') && reads('reply 299'));
+  const view = on('.reading')!;
+  must(!reads('after clear') && view.scrollHeight - view.scrollTop - view.clientHeight < 4, 'Only the end of a long conversation should be read, and shown');
+  await say('hello again', 'HEARD "hello again"');
+  for (let i = 0; i < 40 && !reads('after clear'); i++) {
+    view.scrollTop = 0;
+    view.dispatchEvent(new Event('scroll'));
+    await wait(150);
+  }
+  const questions = parts().filter((p) => /^question \d+$/.test(p));
+  must(reads('HEARD "after clear"') && questions.length === 300 && questions.every((q, i) => q === `question ${i}`), 'Going up should bring all of it, once and in order');
+  done('reads a long conversation from its end, and the rest when you go up');
+  await say('/exit');
+  await until('the shell', () => !on('.face') && !on('.ways') && store.now().prompts.includes(tab()!.id));
+  done('shows the conversation again, and the shell after /exit');
+}

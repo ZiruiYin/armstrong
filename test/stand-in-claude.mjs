@@ -2,9 +2,11 @@
 // Typing: "work 3" is busy for 3 seconds, "ask" waits for an answer, "/clear" begins a new session,
 // "/exit" leaves, "learn name" adds a global skill, "pages 900" shows that many lines in full screen
 // and scrolls them itself until you type q ("pages 900 slow 500" takes 500 ms to answer), and anything else is answered.
+// In a folder called "talking", and when it is only looked at, it has a screen like Claude's: see talking-claude.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { hints, talk } from './talking-claude.mjs';
 
 const args = process.argv.slice(2);
 const after = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
@@ -20,6 +22,16 @@ if (args[0] === 'plugin') {
     only('this-project@market', process.platform === 'win32' ? here.toUpperCase() : here),
     only('other-project@market', path.join(here, 'elsewhere')),
   ]));
+  process.exit();
+}
+
+if (args[0] === '--version') {
+  console.log('9.9.9 (Claude Code)');
+  process.exit();
+}
+if (args[0] === '-p') {
+  const asked = JSON.parse(await new Promise((r) => readline.createInterface({ input: process.stdin }).once('line', r)));
+  console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: asked.request_id, response: { commands: hints() } } }));
   process.exit();
 }
 
@@ -61,8 +73,14 @@ if (asks) {
   }
 }
 
-console.log(`STAND-IN ready: ${resumed ? 'resumed' : 'new'} ${id}`);
 const settings = after('--settings');
+const chosen = settings ? JSON.parse(fs.readFileSync(settings, 'utf8')) : {};
+if (path.basename(process.cwd()) === 'talking' || chosen.disableAllHooks) {
+  const earlier = resumed ? fs.readFileSync(file(), 'utf8').split('\n').filter(Boolean).map(JSON.parse) : [];
+  talk({ session: () => id, newSession: () => { id = crypto.randomUUID(); report('idle'); }, file, report, leave, settings: chosen, earlier });
+  await new Promise(() => undefined);
+}
+console.log(`STAND-IN ready: ${resumed ? 'resumed' : 'new'} ${id}`);
 if (settings) console.log(`SETTINGS ${fs.readFileSync(settings, 'utf8')}`);
 if (added) console.log(`GLOBAL ${fs.readdirSync(path.join(added, '.claude', 'skills')).sort().join(' ')}`);
 if (resumed) for (const l of fs.readFileSync(file(), 'utf8').split('\n').filter(Boolean).map(JSON.parse)) if (l.type === 'user') console.log(`EARLIER ${l.message.content}`);

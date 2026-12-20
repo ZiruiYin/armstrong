@@ -1,5 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { Addon, Addons, Now, Patch, Project, Saved, Selection, Session } from './model';
+import type { News, Part } from './talk';
 
 export const isMac = navigator.userAgent.includes('Mac');
 
@@ -25,6 +26,8 @@ export interface Start {
   name?: string;
   skillsFolder?: string;
   addons: Selection;
+  /** Only to look at what Claude offers: none of your own hooks run. */
+  quiet?: boolean;
 }
 
 export interface Size { cols: number; rows: number }
@@ -37,19 +40,45 @@ export const newWindow = () => invoke<void>('new_window');
 export const closeWindow = () => invoke<void>('close_window');
 export const quit = (report?: string) => invoke<void>('quit', { report });
 
-export function tabOpen(tabId: string, cwd: string, size: Size, claude: Start | null, onData: (bytes: Uint8Array) => void): Promise<number> {
+export function tabOpen(tabId: string, cwd: string, size: Size, claude: Start | null, onData: (bytes: Uint8Array) => void, onNews: (news: News) => void): Promise<number> {
   const screen = new Channel<ArrayBuffer>();
   screen.onmessage = (data) => onData(new Uint8Array(data));
-  return invoke<number>('tab_open', { tabId, cwd, size, claude, screen });
+  const news = new Channel<News>();
+  news.onmessage = onNews;
+  return invoke<number>('tab_open', { tabId, cwd, size, claude, screen, news });
 }
 export const tabWrite = (tabId: string, data: string) => invoke<void>('tab_write', { tabId, data });
 export const tabDrawn = (tabId: string, run: number, bytes: number) => invoke<void>('tab_drawn', { tabId, run, bytes });
 export const tabResize = (tabId: string, size: Size) => invoke<void>('tab_resize', { tabId, size });
 export const tabClose = (tabId: string) => invoke<void>('tab_close', { tabId });
 
-/** On a Mac, Claude writes é as one letter, while a folder's own name may hold it as two. */
+/** Your yes to something that Claude asked, with your answers if it asked for those. */
+export const allow = (ask: number, input: unknown = null) => invoke<void>('allow', { ask, input });
+/** A question was answered in Claude's own terminal. */
+export const letGo = (ask: number) => invoke<void>('let_go', { ask });
+
+/** The end of a conversation, what was added since, or the part before a place in its file. Null when it has no file yet. */
+export const talkRead = (id: string, where: { since?: number; before?: number } = {}) => invoke<Part | null>('talk_read', { id, ...where });
+export const talkPicture = (id: string, at: number, nth: number) => invoke<string | null>('talk_picture', { id, at, nth });
+/** What you typed to Claude in this project before, oldest first. */
+export const typedBefore = (cwd: string) => invoke<string[]>('typed_before', { cwd });
+export const claudeVersion = () => invoke<string | null>('claude_version');
+/** What each of Claude's commands can be given, as Claude describes it. */
+/** What a command can be given, and its other names. */
+export interface Extra { hint: string; also: string[] }
+export const commandHints = (cwd: string) => invoke<Record<string, Extra>>('command_hints', { cwd });
+
+/** Folders end in a slash. */
+export const projectFiles = (cwd: string) => invoke<string[]>('project_files', { cwd });
+export const folders = (path: string) => invoke<string[]>('folders', { path });
+/** Writes a pasted picture to a file, because Claude takes pictures by their place, and says where. */
+export const keepPicture = async (picture: Blob) =>
+  invoke<string>('keep_picture', new Uint8Array(await picture.arrayBuffer()), { headers: { kind: picture.type.replace('image/', '') } });
+export const pickFiles = (title: string, start?: string) => invoke<string[]>('pick_files', { title, start });
+
 /** About how many lines a conversation takes on a screen this wide. */
 export const sessionLines = (id: string, cols: number) => invoke<number>('session_lines', { id, cols });
+/** On a Mac, Claude writes é as one letter, while a folder's own name may hold it as two. */
 export const listSessions = (cwd: string) => invoke<Session[]>('list_sessions', { cwd: isMac ? cwd.normalize('NFC') : cwd });
 export const sessionExists = (id: string) => invoke<boolean>('session_exists', { id });
 export const renameSession = (id: string, title: string) => invoke<void>('rename_session', { id, title });

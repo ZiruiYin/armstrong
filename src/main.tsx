@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { open } from './store';
 import './styles.css';
+import './reading.css';
 
 /** If the screen breaks, say so instead of going blank. The sessions themselves keep running. */
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
