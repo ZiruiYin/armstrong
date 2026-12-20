@@ -8,15 +8,21 @@ import { focusTab, talkFor, useTalk } from './talk';
 import { screenFor } from './terminals';
 import { Icon, InlineEdit } from './ui';
 
-/** Only once it has been so for a while. */
-function useLasting(on: boolean, ms: number): boolean {
-  const [lasts, setLasts] = useState(false);
+/**
+ * Claude has left, and its shell's prompt is all there is. News of a prompt may be old, from before Claude began,
+ * so it has to stay true for a moment: longer when Claude's box was not there yet, and shorter when Claude said goodbye.
+ */
+function useLeft(prompt: boolean, box: boolean, goodbye: boolean): boolean {
+  const [left, setLeft] = useState(false);
+  const came = useRef({ prompt, box });
+  if (came.current.prompt !== prompt) came.current = { prompt, box };
+  const ms = !came.current.box ? 3000 : goodbye ? 200 : 1200;
   useEffect(() => {
-    if (!on) return setLasts(false);
-    const timer = setTimeout(() => setLasts(true), ms);
+    if (!prompt) return setLeft(false);
+    const timer = setTimeout(() => setLeft(true), ms);
     return () => clearTimeout(timer);
-  }, [on, ms]);
-  return on && lasts;
+  }, [prompt, box, ms]);
+  return prompt && left;
 }
 
 /** The open tab: its name, and below it the conversation to read, or the real terminal it runs in. */
@@ -28,8 +34,7 @@ export function TerminalView({ s, project, tab, over }: { s: State; project: Pro
   const title = titleOf(s, tab.sessionId);
   const talk = talkFor(tab.id);
   useTalk(talk);
-  // The shell takes a moment before it starts Claude. After that, its prompt is all there is.
-  const left = useLasting(s.prompts.includes(tab.id) && run?.state === 'open', talk.seen.box ? 200 : 3000);
+  const left = useLeft(s.prompts.includes(tab.id) && run?.state === 'open', talk.seen.box, talk.ended > 0);
   const face = !s.claudeFound || left ? 'terminal' : talk.face;
   const reading = face === 'reading';
 

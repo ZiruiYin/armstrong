@@ -116,7 +116,15 @@ async function check(kind) {
     if (kind === 'check') leaveOldNote();
   }
   if (failed) said.push('', `Left for a look: ${dir}`);
-  else fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  else {
+    // The system's own browser parts may hold on to their files for a while after the window is gone.
+    for (let tries = 40; fs.existsSync(dir); tries--) {
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch {
+        if (!tries) { said.push('', `Could not be removed yet: ${dir}`); break; }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+  }
   return { failed, said };
 }
 

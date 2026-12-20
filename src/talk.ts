@@ -49,8 +49,8 @@ export type News = { session?: string; effort?: string | null; model?: string | 
 
 /* ---------- What is on the screen ---------- */
 
-/** `heard` is what Claude reported and is not in its file yet. `at` is the place in the file of the rest. */
-interface Base { key: number; heard?: number; at?: number }
+/** `heard` is what Claude reported and is not in its file yet. `at` is the place in the file of the rest, and `when` its time. */
+interface Base { key: number; heard?: number; at?: number; when?: number }
 export type Item = Base & (
   | { kind: 'you'; said: Said[]; pictures: (Body | { as: 'shown'; url: string | null; name: string })[] }
   | { kind: 'command' | 'shell'; text: string; answer?: { text: string; bad: boolean } }
@@ -255,11 +255,14 @@ export class Talk {
 
   /** The part before what is shown. */
   async earlier(): Promise<boolean> {
-    if (!this.from || !this.source || this.reading) return false;
+    // At the top nothing more is scrolled, so nobody would ask a second time.
+    while (this.reading) await new Promise((r) => setTimeout(r, 20));
+    if (!this.from || !this.source) return false;
     this.reading = true;
     const source = this.source;
     const part = await engine.talkRead(source, { before: this.from }).catch(() => null);
     this.reading = false;
+    if (this.again) this.poke(0); // Something new was said meanwhile.
     if (!part || source !== this.source) return false;
     const { items, mark, waiting } = this;
     this.items = [];
@@ -358,7 +361,7 @@ export class Talk {
     const was = this.items[at];
     const late = () => { const i = this.items[this.mark]; return i?.kind === 'command' && i.heard! < this.when; };
     while (!was && late()) this.mark++;
-    this.items.splice(was ? at : this.mark, was ? 1 : 0, { ...item, at: this.place, key: was?.key ?? ++this.keys } as Item);
+    this.items.splice(was ? at : this.mark, was ? 1 : 0, { ...item, at: this.place, when: this.when, key: was?.key ?? ++this.keys } as Item);
     this.mark = was && at < this.mark ? this.mark : (was ? at : this.mark) + 1;
     return was;
   }
@@ -407,7 +410,9 @@ export class Talk {
           add({ kind: 'you', said: news.said, pictures: [] });
           break;
         }
-        const known = this.items.slice(this.mark).some((i) => (i.kind === 'you' && bare(wordsOf(i.said)) === words) || (i.kind === 'command' && bare(i.text) === words))
+        // The file may be quicker than this report, even with the whole answer.
+        const late = (i: Item, n: number) => n >= this.mark || heard - (i.when ?? 0) < 10_000;
+        const known = this.items.some((i, n) => ((i.kind === 'you' && bare(wordsOf(i.said)) === words) || (i.kind === 'command' && bare(i.text) === words)) && late(i, n))
           || this.waiting.some((w) => bare(w.text) === words);
         if (!known) this.youSaid(wordsOf(news.said), news.said, []);
         break;
@@ -426,6 +431,9 @@ export class Talk {
       case 'ask':
         this.asks = [...this.asks, { id: news.ask, step: news.step, questions: news.questions ?? null, helper: news.helper ?? null, at: heard }];
         this.own = this.aside = false;
+        // Its screen may have been seen before this came. It is not a screen of Claude's own after all.
+        clearTimeout(this.noticing);
+        this.noticed = '';
         break;
       case 'asked': this.asks = this.asks.filter((a) => a.id !== news.ask); break;
       case 'end': this.ended = heard; break;
@@ -581,7 +589,8 @@ export class Talk {
    * Claude gives back when you stop it. So its box is empty when the next message goes there.
    */
   private takeBack(): void {
-    const { typed, box } = this.seen;
+    // Look again: what was seen a moment ago may have been sent since.
+    const { typed, box } = this.screen ? look(this.screen.term) : this.seen;
     if (!box || !typed || this.way !== 'reading') return;
     if (this.sending || Date.now() < this.calm) {
       clearTimeout(this.noticing);
@@ -649,7 +658,10 @@ export class Talk {
       if (/(^|\s)@\S*$|\\$/.test(command) || /^\/\S+$/.test(command)) await screen.write(' ');
       await this.until(() => Date.now() - this.lastWrite > 100, 3000);
       await wait(40);
+      const sent = Date.now();
       await screen.write('\r');
+      // On a slow computer it may take Claude a while to draw anything after that.
+      await this.until(() => this.lastWrite > sent, 8000);
       // Enter may only have closed a hint.
       if (!(await this.until(() => !look(screen.term).typed, 900)) && look(screen.term).box) await screen.write('\r');
       await this.until(() => !look(screen.term).typed, 1500);

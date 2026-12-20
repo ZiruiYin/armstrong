@@ -69,9 +69,13 @@ impl Procs {
 
     /// Nothing is running in this shell: it shows its prompt.
     pub fn idle(&self, shell: u32) -> bool {
-        // Windows gives every program a console host. That is not something you started.
+        let began = self.0.process(Pid::from_u32(shell)).map_or(0, |p| p.start_time());
+        // Windows gives every program a console host. That is not something you started. And a program older
+        // than the shell was started by somebody else, who had this number before.
         !self.0.processes().values().any(|p| {
-            p.parent() == Some(Pid::from_u32(shell)) && !p.name().eq_ignore_ascii_case("conhost.exe")
+            p.parent() == Some(Pid::from_u32(shell))
+                && !p.name().eq_ignore_ascii_case("conhost.exe")
+                && (p.start_time() == 0 || p.start_time() >= began)
         })
     }
 

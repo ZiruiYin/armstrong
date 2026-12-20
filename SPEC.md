@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.5.2, 2026-12-19. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.5.3, 2026-12-19. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -160,6 +160,10 @@ the title, switch between the two, and what you typed goes along. Three things a
   Their other names, and what belongs after them, come from what Claude tells other programs.
 - **Taking back.** What you take back, or go back before, stays in Claude's file as a side branch. Armstrong follows
   the links between the lines, and leaves it out, as Claude does.
+- **News comes late on a slow computer, and in any order.** A prompt in the shell may be old news, from before Claude began. So it
+  has to stay for a moment before the terminal comes forward: 0.2 seconds when Claude said goodbye, 1.2 when it did not, and 3 when
+  its box was never there. A question may be on Claude's screen before its hook tells of it. And a hook may tell of a message
+  after the file has it, with the answer: the same words within 10 seconds are the same message.
 - **Long conversations.** The last megabyte is read first, and the part before it when you scroll up.
 - Highlighting text copies it at once. Pulling across a step does not open it.
 

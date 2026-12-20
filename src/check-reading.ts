@@ -1,8 +1,9 @@
 import { project, tab, until as waitFor, wait } from './check';
+import { isMac } from './engine';
 import { findMenu } from './menu';
 import { nothing } from './model';
 import * as store from './store';
-import { findTalk } from './talk';
+import { findTalk, type Talk } from './talk';
 import { findScreen } from './terminals';
 
 /* The automatic check of the reading view and the box. It has a window of its own, next to the other check,
@@ -38,13 +39,28 @@ async function say(text: string, answer?: string): Promise<void> {
   await until('Claude to be done', idle);
 }
 function must(ok: unknown, what: string): void {
-  if (!ok) throw new Error(`${what}\nIt reads: ${JSON.stringify(parts().slice(-6).map((p) => p.slice(0, 300)))}\nThe last step: ${step()}\nThe list: ${rows().join(', ')}\nThe box has: ${JSON.stringify(area()?.value)}\nThe terminal has:\n${terminal().trim().slice(-900)}`);
+  if (!ok) throw new Error(`${what}\nOn the screen: ${talk().face}, Claude ${store.now().prompts.includes(tab()!.id) ? 'is not there' : 'runs'}, ${talk().asks.length} questions, waiting ${JSON.stringify(talk().waiting)}, ${JSON.stringify(talk().seen)}\nIt reads: ${JSON.stringify(parts().slice(-6).map((p) => p.slice(0, 300)))}\nThe last step: ${step()}\nThe list: ${rows().join(', ')}\nThe box has: ${JSON.stringify(area()?.value)}\nThe terminal has:\n${terminal().trim().slice(-900)}`);
 }
 async function until(what: string, fn: () => unknown, ms?: number): Promise<void> {
-  await waitFor(what, fn, ms).catch((e) => must(false, String(e).split('\n')[0]!));
+  await waitFor(what, fn, ms).catch(async (e) => {
+    // Claude is gone, though nobody closed it. The shell knows how it ended.
+    if (tab() && store.now().prompts.includes(tab()!.id)) {
+      findScreen(tab()!.id)!.type(`echo "ENDED WITH ${isMac ? '$?' : '$LASTEXITCODE'}"\r`);
+      await wait(2000);
+    }
+    must(false, String(e).split('\n')[0]!);
+  });
 }
 /** The last step, as it is shown on one line. */
 const step = () => all('.talk .step summary').at(-1)?.innerText.replace(/\s+/g, ' ').trim() ?? '';
+
+/** Claude is not there any more, and that stays so. */
+async function gone(): Promise<boolean> {
+  const is = () => store.now().prompts.includes(tab()!.id) && !store.now().running.some((l) => l.tabId === tab()!.id);
+  if (!is()) return false;
+  await wait(800);
+  return is();
+}
 
 export async function reading(folder: string, done: (what: string) => void): Promise<void> {
   await store.addProject(`${folder}/talking`, nothing());
@@ -54,6 +70,10 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await say('hello there', 'HEARD "hello there"');
   must(parts().filter((p) => p === 'hello there').length === 1 && parts().filter((p) => p.startsWith('HEARD')).length === 1, 'Everything should be there once');
   await until('how long it took', () => reads('Took'));
+  // On a slow computer, Claude's report about a message can come after the file has all of it.
+  talk().hear({ what: 'you', said: [{ as: 'text', text: 'hello there' }] } as Parameters<Talk['hear']>[0]);
+  await wait(80);
+  must(parts().filter((p) => p === 'hello there').length === 1 && !talk().waiting.length, 'A late report should not bring it a second time');
   await say('markdown', 'A heading');
   must(on('.talk .prose h2, .talk .prose h3')?.textContent === 'A heading' && on('.talk td')?.textContent === '1' && on('.talk .prose strong')?.textContent === 'bold', 'The answer should have a heading, a table and bold words');
   done('shows what Claude says as text to read, at once and only once');
@@ -249,8 +269,19 @@ export async function readAgain(done: (what: string) => void): Promise<void> {
     await wait(150);
   }
   const questions = parts().filter((p) => /^question \d+$/.test(p));
-  must(reads('HEARD "after clear"') && questions.length === 300 && questions.every((q, i) => q === `question ${i}`), 'Going up should bring all of it, once and in order');
+  must(reads('HEARD "after clear"') && questions.length === 300 && questions.every((q, i) => q === `question ${i}`), `Going up should bring all of it, once and in order. It brought ${questions.length} questions, from ${questions[0]} on, and the file from ${talk().from} on. ${view.isConnected ? `The view is at ${view.scrollTop} of ${view.scrollHeight}` : 'The view was replaced'}.`);
   done('reads a long conversation from its end, and the rest when you go up');
+  // The second time at once after it began, when there was hardly time to see that it ran.
+  for (let i = 0; i < 2; i++) {
+    await say('crash');
+    let seen = false;
+    for (let tries = 0; tries < 200 && !seen; tries++) seen = (await gone()) || (await wait(50), false);
+    must(seen, 'The end of Claude should be noticed, though it said nothing');
+    await until('the shell, with what it says', () => !on('.face') && !on('.ways'));
+    await store.restartTab(tab()!.id);
+    await until('Claude again', () => on('.face') && area() && talk().seen.box);
+  }
+  done('notices when Claude stops without a word, and starts it again');
   await say('/exit');
   await until('the shell', () => !on('.face') && !on('.ways') && store.now().prompts.includes(tab()!.id));
   done('shows the conversation again, and the shell after /exit');

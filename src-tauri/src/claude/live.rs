@@ -34,6 +34,16 @@ pub struct Now {
     pub prompts: Vec<String>,
 }
 
+impl Now {
+    /// This tab was closed. Says whether anything was known about it.
+    pub fn forget(&mut self, tab: &str) -> bool {
+        let before = self.live.len() + self.prompts.len();
+        self.live.retain(|l| l.tab_id.as_deref() != Some(tab));
+        self.prompts.retain(|t| t != tab);
+        self.live.len() + self.prompts.len() < before
+    }
+}
+
 #[derive(Default)]
 pub struct Watcher {
     homes: HashMap<(u32, u64), Option<String>>,

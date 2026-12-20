@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.5.2.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
+**Version 0.5.3.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
 been built there yet. Nobody has used it on a Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -123,6 +123,12 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 
 ## Changes
 
+- **0.5.3** (2026-12-19): the reading view is steady on a slow or busy computer. Before, the terminal could come
+  forward for a moment while Claude started, which also took you back to the end of the conversation. A question
+  could jump from the box to the terminal, a message that Claude already had could stay under "Goes next", and
+  scrolling to the top could fail to bring the earlier part. A message could come back to the box though Claude had
+  it. And when Claude stops by itself right after it
+  started, you now always see its shell, with what it said.
 - **0.5.2** (2026-12-19): when you add a project, the ticks for plugins, MCP servers and skills are the ones you
   chose for the last project you added. Changing a project later, with its gear, does not change them. What only
   the other project has, such as a skill in its own folder, is not taken along.

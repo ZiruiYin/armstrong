@@ -173,9 +173,14 @@ fn tab_resize(tabs: State<Tabs>, tab_id: String, size: Size) {
 }
 
 #[tauri::command(async)]
-fn tab_close(tabs: State<Tabs>, hooks: State<Hooks>, tab_id: String) {
+fn tab_close(app: AppHandle, tabs: State<Tabs>, hooks: State<Hooks>, running: State<Running>, tab_id: String) {
     hooks.forget(&tab_id);
     tabs.close(&tab_id);
+    // Nothing runs there now. When the tab starts again, what is seen there is news again.
+    let mut now = running.0.lock().unwrap();
+    if now.forget(&tab_id) {
+        let _ = app.emit("running", now.clone());
+    }
 }
 
 /// Your yes to something that Claude asked through its hooks. `input` has your answers, if it asked for those.

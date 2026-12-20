@@ -1,8 +1,9 @@
 // The stand-in again, now with a screen like Claude's own: a box to type in, a list of commands, questions
 // and screens of its own. It also writes the same files and reports at the same web addresses.
-// What it does with a message: "run", "edit", "ask", "plan", "long", "request", "many" and "markdown" begin with that word. The rest it answers.
+// What it does with a message: "run", "edit", "ask", "plan", "long", "request", "many", "markdown" and "crash" begin with that word. The rest it answers.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 
 const COMMANDS = [
   ['add-dir', 'Add a working directory', '<path>'], ['clear', 'Start a new session with empty context', '', 'reset', 'new'], ['compact', 'Free up context'],
@@ -10,6 +11,14 @@ const COMMANDS = [
   ['model', 'Set the model', '<model>'], ['release-kit:ship', '(release-kit) Ship it, at no cost to you'], ['usage', 'Show what you used', '', 'cost'], ['write-tests', 'Writes tests.'],
 ];
 const MODES = ['⏸ manual mode', '⏵⏵ accept edits', '⏸ plan mode'];
+/** Not with `fetch`: about once in a thousand runs, that ends Node 24 on Windows without a word (3221226505). This does too, but five times less. */
+const post = (url, body, signal) => new Promise((resolve, reject) => {
+  const ask = http.request(url, { method: 'POST', agent: false, signal, headers: { 'Content-Length': Buffer.byteLength(body) } }, (r) => {
+    let text = '';
+    r.setEncoding('utf8').on('data', (d) => { text += d; }).on('end', () => resolve(text)).on('error', reject);
+  });
+  ask.on('error', reject).end(body);
+});
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Other programs hear less about the commands than its own list says. */
 export const hints = () => COMMANDS.filter(([n]) => n !== 'cloud').map(([name, description, argumentHint = '', ...aliases]) => ({ name, description, argumentHint, ...(aliases.length ? { aliases } : {}) }));
@@ -40,7 +49,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     let said = null;
     for (const url of urls(event)) {
       const body = JSON.stringify({ hook_event_name: event, session_id: session(), cwd: process.cwd(), permission_mode: 'default', effort: { level: 'medium' }, ...more });
-      said = await fetch(url, { method: 'POST', body, signal }).then((r) => r.text()).then((t) => (t ? JSON.parse(t) : null)).catch(() => null);
+      said = await post(url, body, signal).then((t) => (t ? JSON.parse(t) : null)).catch(() => null);
     }
     return said;
   };
@@ -170,6 +179,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     log.push(`> ${text}`);
     report('busy');
     draw();
+    if (text === 'crash') process.kill(process.pid, 'SIGKILL'); // It leaves its note behind, and says nothing.
     await tell('UserPromptSubmit', { prompt: text });
     note({ type: 'user', message: { role: 'user', content: more.length ? [{ type: 'text', text }, ...more] : text } });
     note({ type: 'ai-title', aiTitle: `About ${text.slice(0, 20)}` }, false);
