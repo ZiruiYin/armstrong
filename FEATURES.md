@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.5.3.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
+**Version 0.5.4.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
 been built there yet. Nobody has used it on a Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -64,6 +64,7 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 | The mode, the model and the effort are under the box. Click to change them | works | not built yet |
 | Claude's own screens, such as `/model`, `/resume` and `/usage`, open as Claude draws them, and then you are back | works | not built yet |
 | A pull request that Claude made is a link, as in Claude | checked | not built yet |
+| Claude's recap, after you were away for a while, is a quiet grey text that begins with "Recap" | checked | not built yet |
 | A long conversation opens at its end, and the rest comes when you scroll up | checked | not built yet |
 
 ## Session tabs and terminal
@@ -123,6 +124,8 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 
 ## Changes
 
+- **0.5.4** (2026-12-19): Claude's recap is a quiet grey text under the answer now. It was in a blue box, which stood
+  out more than the answer itself and did not say what it was.
 - **0.5.3** (2026-12-19): the reading view is steady on a slow or busy computer. Before, the terminal could come
   forward for a moment while Claude started, which also took you back to the end of the conversation. A question
   could jump from the box to the terminal, a message that Claude already had could stay under "Goes next", and

@@ -215,7 +215,7 @@ const Other = memo(function Other({ item, source, last }: { item: Exclude<Item, 
       return <details className="cut"><summary>Earlier messages were summed up<span className="arrow"><Icon name="chevron" size={12} /></span></summary><Prose text={item.text} /></details>;
     case 'note': return <p className="aside-note">{item.text}</p>;
     case 'trouble': return <p className="aside-note bad" role="alert">{item.text}</p>;
-    case 'recap': return <div className="recap"><Prose text={item.text} /></div>;
+    case 'recap': return <div className="recap"><Prose text={`Recap: ${item.text}`} /></div>;
     case 'time': return <div className="ended"><button className="flat" onClick={() => copyText(last())}>Copy answer</button><span>Took {lengthOf(item.ms)}</span></div>;
     case 'link': return <p className="aside-note"><Web url={item.url}>{item.name}</Web></p>;
     case 'think': return <div className="steps"><Thought text={item.text} /></div>;

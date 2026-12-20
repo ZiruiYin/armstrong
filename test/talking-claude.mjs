@@ -1,6 +1,6 @@
 // The stand-in again, now with a screen like Claude's own: a box to type in, a list of commands, questions
 // and screens of its own. It also writes the same files and reports at the same web addresses.
-// What it does with a message: "run", "edit", "ask", "plan", "long", "request", "many", "markdown" and "crash" begin with that word. The rest it answers.
+// What it does with a message: "run", "edit", "ask", "plan", "long", "request", "recap", "many", "markdown" and "crash" begin with that word. The rest it answers.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -159,6 +159,9 @@ export function talk({ session, newSession, file, report, leave, settings, earli
       // Claude writes this down again and again.
       for (let i = 0; i < 2; i++) note({ type: 'pr-link', prNumber: 12, prUrl: 'https://github.com/a/b/pull/12', prRepository: 'a/b' }, false);
       await say('Made it.');
+    } else if (word === 'recap') {
+      await say('That was it.');
+      note({ type: 'system', subtype: 'away_summary', content: 'You asked for a thing, and it is done. (turn off recaps in /config)' });
     } else if (word === 'many') {
       // A long conversation, more than is read at first.
       for (let i = 0; i < 300; i++) {

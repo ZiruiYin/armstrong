@@ -76,6 +76,9 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   must(parts().filter((p) => p === 'hello there').length === 1 && !talk().waiting.length, 'A late report should not bring it a second time');
   await say('markdown', 'A heading');
   must(on('.talk .prose h2, .talk .prose h3')?.textContent === 'A heading' && on('.talk td')?.textContent === '1' && on('.talk .prose strong')?.textContent === 'bold', 'The answer should have a heading, a table and bold words');
+  await say('recap', 'That was it.');
+  await until('its recap', () => reads('Recap: You asked for a thing, and it is done.'));
+  must(getComputedStyle(on('.recap')!).backgroundColor === 'rgba(0, 0, 0, 0)', 'A recap is an aside, without a box around it');
   done('shows what Claude says as text to read, at once and only once');
 
   const odd = `first line with "quotes", $x and ünïcödé 漢字 🙂\n\nthird line that ends with \\\n${'a long line '.repeat(60).trim()} @notes.txt`;

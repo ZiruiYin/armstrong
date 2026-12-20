@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.5.3, 2026-12-19. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.5.4, 2026-12-19. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
