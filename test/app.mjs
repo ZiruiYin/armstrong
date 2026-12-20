@@ -50,8 +50,11 @@ async function check(kind) {
     const at = Date.now() / 1000 - hoursAgo * 3600;
     fs.utimesSync(file, at, at);
   }
-  // For the reading view: a project with a file, and a folder next to it.
-  for (const f of ['talking', 'beside']) fs.mkdirSync(path.join(dir, f));
+  // For the reading view: a project with a file, and a folder next to it. The project is a link too, and Claude
+  // names its files by the real folder.
+  fs.mkdirSync(path.join(dir, 'real place', 'talking'), { recursive: true });
+  fs.symlinkSync(path.join(dir, 'real place', 'talking'), path.join(dir, 'talking'), 'junction');
+  fs.mkdirSync(path.join(dir, 'beside'));
   fs.writeFileSync(path.join(dir, 'talking', 'notes.txt'), 'kept\n');
 
   const quote = (s) => `'${s}'`;

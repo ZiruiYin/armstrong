@@ -105,12 +105,15 @@ function bodyOf(item: Did): Body[] {
 }
 
 /** The place of a file, without the folder of the project. */
-const within = (path: string, home: string): string => {
+const within = (path: string, ...homes: string[]): string => {
   const same = (p: string) => p.toLowerCase().replaceAll('\\', '/');
-  return same(path).startsWith(`${same(home)}/`) ? path.slice(home.length + 1) : path;
+  const home = homes.find((h) => same(path).startsWith(`${same(h)}/`));
+  return home === undefined ? path : path.slice(home.length + 1);
 };
+/** Where each project really is, when it was opened by a link. */
+const realOf = new Map<string, string>();
 
-const StepRow = memo(function StepRow({ item, working, home, source }: { item: Did; working: boolean; home: string; source: string }) {
+const StepRow = memo(function StepRow({ item, working, home, real, source }: { item: Did; working: boolean; home: string; real: string; source: string }) {
   const [open, setOpen] = useState(false);
   const { act, tool, done } = item;
   const [did, doing, wanted, icon, tried] = ACTS[act] ?? ACTS.other!;
@@ -123,7 +126,7 @@ const StepRow = memo(function StepRow({ item, working, home, source }: { item: D
   if (tool === 'TaskUpdate') verb = 'To-do';
   // Claude's file may still have an older text with a plan. The one that was approved is the right one.
   const plan = act === 'plan' && done?.body.find((b) => b.as === 'words');
-  const target = FILES.includes(act) ? within(item.target, home) : plan ? /\S.*/.exec(plan.text.replace(/^[#\s]+/, ''))?.[0] ?? item.target : item.target;
+  const target = FILES.includes(act) ? within(item.target, home, real) : plan ? /\S.*/.exec(plan.text.replace(/^[#\s]+/, ''))?.[0] ?? item.target : item.target;
   const [folder, name] = FILES.includes(act) ? splitPath(target) : ['', target];
   const isTool = act === 'mcp' || act === 'other';
   const what = isTool ? tool.replaceAll('_', ' ') : name;
@@ -257,6 +260,10 @@ export function Reading({ talk, home, name, onFocus }: { talk: Talk; home: strin
   const plan = asks.find((a) => a.step.act === 'plan');
   const groups = useMemo(() => grouped(items), [items]);
   const source = talk.source ?? '';
+  const [real, setReal] = useState(realOf.get(home) ?? home);
+  useEffect(() => {
+    void engine.realFolder(home).catch(() => null).then((r) => { realOf.set(home, r ?? home); setReal(r ?? home); });
+  }, [home]);
 
   const more = async () => {
     const box = el.current;
@@ -328,7 +335,7 @@ export function Reading({ talk, home, name, onFocus }: { talk: Talk; home: strin
         {groups.map((g) => {
           if ('steps' in g) {
             const steps = g.steps.filter((i) => !(plan && i.kind === 'step' && i.act === 'plan' && !i.done));
-            return steps.length > 0 && <div key={g.key} className="steps">{steps.map((i) => (i.kind === 'think' ? <Thought key={i.key} text={i.text} /> : <StepRow key={i.key} item={i} working={working} home={home} source={source} />))}</div>;
+            return steps.length > 0 && <div key={g.key} className="steps">{steps.map((i) => (i.kind === 'think' ? <Thought key={i.key} text={i.text} /> : <StepRow key={i.key} item={i} working={working} home={home} real={real} source={source} />))}</div>;
           }
           if ('answers' in g) return <Answers key={g.key} list={g.answers} />;
           return <Other key={g.key} item={g.item} source={source} last={answerBefore(g.key)} />;

@@ -125,7 +125,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     note({ type: 'assistant', message: { role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text }] } });
   }
 
-  const file1 = `${process.cwd()}/notes.txt`;
+  const file1 = `${fs.realpathSync.native(process.cwd())}/notes.txt`;
   async function answer(text) {
     const word = /^\w+/.exec(text)?.[0];
     if (word === 'run') {

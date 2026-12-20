@@ -171,6 +171,11 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await until('the file', () => rows().includes('notes.txt'));
   hit('Enter');
   await until('its name in the box', () => area().value === 'see @notes.txt ');
+  write('look at @notes.txt');
+  await until('the file again', () => rows().includes('notes.txt'));
+  hit('Enter');
+  await until('the message, because the name was whole', () => reads('HEARD "look at @notes.txt"') && !area().value);
+  await until('Claude to be done', idle);
   write('/add-dir ');
   await until('the folders next to it', () => rows().includes('beside'));
   write('/add-dir bes');

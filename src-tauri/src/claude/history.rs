@@ -1,6 +1,6 @@
 //! What you typed to Claude before in a project: the same list as the up arrow gives in Claude itself.
 
-use super::config_dir;
+use super::{config_dir, sessions};
 use serde_json::Value;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -10,12 +10,13 @@ use std::path::Path;
 const PART: u64 = 4 << 20;
 const MOST: usize = 200;
 
-/// Oldest first.
+/// Oldest first. Claude may have noted the folder as it was opened, or where a link to it leads.
 pub fn typed_in(cwd: &str) -> Vec<String> {
-    read(&config_dir().join("history.jsonl"), cwd)
+    let real = sessions::real(cwd);
+    read(&config_dir().join("history.jsonl"), &[cwd, real.as_deref().unwrap_or(cwd)])
 }
 
-fn read(file: &Path, cwd: &str) -> Vec<String> {
+fn read(file: &Path, names: &[&str]) -> Vec<String> {
     let Ok(mut file) = File::open(file) else { return vec![] };
     let start = file.metadata().map_or(0, |m| m.len()).saturating_sub(PART);
     let mut bytes = Vec::new();
@@ -26,7 +27,7 @@ fn read(file: &Path, cwd: &str) -> Vec<String> {
     let mut all: Vec<String> = Vec::new();
     for line in String::from_utf8_lossy(&bytes).lines() {
         let Ok(line) = serde_json::from_str::<Value>(line) else { continue };
-        if !line["project"].as_str().is_some_and(|p| same(p, cwd)) {
+        if !line["project"].as_str().is_some_and(|p| names.iter().any(|n| same(p, n))) {
             continue;
         }
         let Some(text) = line["display"].as_str().map(|t| whole(t, &line["pastedContents"])) else { continue };
@@ -70,8 +71,9 @@ mod tests {
             r#"{"display":"half a li"#.into(),
         ];
         std::fs::write(&file, lines.join("\n")).unwrap();
-        assert_eq!(read(&file, r"C:\Work"), ["first", "fix a\nb now"]);
+        assert_eq!(read(&file, &[r"C:\Work"]), ["first", "fix a\nb now"]);
+        assert_eq!(read(&file, &[r"C:\A link", r"C:\Other"]), ["elsewhere"]);
         std::fs::remove_file(&file).unwrap();
-        assert!(read(&file, r"C:\Work").is_empty());
+        assert!(read(&file, &[r"C:\Work"]).is_empty());
     }
 }

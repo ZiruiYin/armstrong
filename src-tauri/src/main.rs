@@ -220,6 +220,11 @@ fn command_hints(cwd: String, saved: State<Saved>) -> BTreeMap<String, start::Ex
 }
 
 #[tauri::command(async)]
+fn real_folder(path: String) -> Option<String> {
+    sessions::real(&path)
+}
+
+#[tauri::command(async)]
 fn project_files(cwd: String) -> Vec<String> {
     files::in_project(Path::new(&cwd))
 }
@@ -530,6 +535,7 @@ fn main() {
             typed_before,
             claude_version,
             command_hints,
+            real_folder,
             project_files,
             folders,
             keep_picture,

@@ -68,6 +68,8 @@ export const claudeVersion = () => invoke<string | null>('claude_version');
 export interface Extra { hint: string; also: string[] }
 export const commandHints = (cwd: string) => invoke<Record<string, Extra>>('command_hints', { cwd });
 
+/** Where a link, or a short Windows name such as `RUNNER~1`, really leads. Claude names files by that. */
+export const realFolder = (path: string) => invoke<string | null>('real_folder', { path });
 /** Folders end in a slash. */
 export const projectFiles = (cwd: string) => invoke<string[]>('project_files', { cwd });
 export const folders = (path: string) => invoke<string[]>('folders', { path });

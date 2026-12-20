@@ -213,8 +213,10 @@ export function Box({ talk, home, menu, over }: { talk: Talk; home: string; menu
     const last = q.replace(/\/$/, '').split('/').pop() ?? '';
     const name = (f: string) => /[^/]+\/?$/.exec(f)?.[0] ?? f;
     const fits = best(files ?? [], (f) => (q ? Math.max(q.includes('/') ? 0 : score(name(f).replace(/\/$/, ''), q), score(f, q) * (q.includes('/') ? 1 : 0.6)) : 1), 60);
+    // A whole name needs nothing more: Enter sends the message, whether this list was quick or not.
+    const whole = fits.some((f) => f.toLowerCase() === q && !f.endsWith('/'));
     return {
-      key: `file ${q}`, none: files ? 'No file matches.' : 'Looking for the files of this project.', keys: [MOVE, ['Enter', 'to add'], CLOSE],
+      key: `file ${q}`, first: whole ? -1 : 0, none: files ? 'No file matches.' : 'Looking for the files of this project.', keys: [MOVE, ['Enter', whole ? 'to send' : 'to add'], CLOSE],
       rows: fits.map((f) => {
         const put = (end: string) => () => {
           const after = text.slice(el.current?.selectionStart ?? text.length);

@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.5.0.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and 0.5.0 have not
+**Version 0.5.1.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
 been built there yet. Nobody has used it on a Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -53,6 +53,8 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 | A box to type in. Shift+Enter makes a new line, and all other keys go to Claude as before | works | not built yet |
 | `/` lists all of Claude's commands and your skills, with what they do, also by their other names | works | not built yet |
 | `@` lists the files of the project; `/add-dir` lists folders; `!` runs a shell command | works | not built yet |
+| Enter after a whole file name, such as `@notes.txt`, sends the message | checked | not built yet |
+| Files have short names, and the up arrow knows what you typed before, also when the project folder is a link | checked | not built yet |
 | Paste a picture into the box | works | not built yet |
 | Drop files on the window to give them to Claude | built, not tried | not built yet |
 | Claude's questions are asked in the box, with Claude's own answers. Or say no in your own words | works | not built yet |
@@ -120,6 +122,9 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 
 ## Changes
 
+- **0.5.1** (2026-12-19): Enter after a whole file name, such as `@notes.txt`, now always sends your message. Before,
+  it sometimes only added a space. In a project that you opened through a link or a short Windows name, files no
+  longer show their whole folder, and the up arrow finds what you typed there before.
 - **0.5.0** (2026-12-19): a new way to read and to write. What Claude says is now text to read, in friendlier
   letters, and each thing it does is one closed line that you can open. At the bottom is a box like on a web
   page, with the same commands, skills, `@` files and folders as before. Claude's questions and plans come up in
