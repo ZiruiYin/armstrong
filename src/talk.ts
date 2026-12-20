@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { look, NOTHING, type Look } from './claude';
 import * as engine from './engine';
+import { findRecite } from './recite';
 import { findScreen, type Screen } from './terminals';
 
 /* The conversation of one tab, as it is shown to be read, and what you send to it. Three things are put
@@ -825,10 +826,12 @@ export function talkFor(tabId: string): Talk {
 }
 export const findTalk = (tabId: string | null | undefined): Talk | undefined => (tabId ? talks.get(tabId) : undefined);
 
-/** The cursor goes to where you type: the box, or the terminal when that is shown. */
+/** The cursor goes to where you type: the box, the panel beside it when you were there last, or the terminal when that is shown. */
 export function focusTab(tabId: string | null | undefined): void {
   const talk = findTalk(tabId);
-  if (talk?.focusBox) talk.focusBox();
+  const recite = findRecite(tabId);
+  if (recite?.here && recite.focus) recite.focus();
+  else if (talk?.focusBox) talk.focusBox();
   else findScreen(tabId)?.term.focus();
 }
 

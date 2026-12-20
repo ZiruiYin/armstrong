@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Only for a Mac. Without this, macOS does not let the Claude inside Armstrong hear you. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>So that Claude can write down what you say when you press Record.</string>
+</dict>
+</plist>

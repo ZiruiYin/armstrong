@@ -10,7 +10,7 @@ mod macos;
 #[cfg(not(windows))]
 pub use macos::*;
 
-use crate::procs::{Procs, end_now};
+use crate::procs::{end_family, end_now};
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -20,8 +20,8 @@ use std::sync::Mutex;
 /// Questions to Claude that have no answer yet, by process number. Nothing once Armstrong is closing.
 static ASKING: Mutex<Option<Vec<u32>>> = Mutex::new(Some(Vec::new()));
 
-/// Run this, tell it `input`, and return what it printed.
-fn answer_of(cmd: &mut Command, input: &str) -> io::Result<Output> {
+/// Run this, tell it `input`, and return what it printed. `began` hears its process number, to stop it with.
+fn answer_of(cmd: &mut Command, input: &str, began: impl FnOnce(u32)) -> io::Result<Output> {
     let mut child = {
         let mut asking = ASKING.lock().unwrap();
         let Some(asking) = asking.as_mut() else { return Err(io::Error::other("Armstrong is closing.")) };
@@ -30,6 +30,7 @@ fn answer_of(cmd: &mut Command, input: &str) -> io::Result<Output> {
         child
     };
     let pid = child.id();
+    began(pid);
     if let Some(mut to) = child.stdin.take() {
         let _ = to.write_all(input.as_bytes()); // It ends here, so the program knows that this is all.
     }
@@ -40,11 +41,15 @@ fn answer_of(cmd: &mut Command, input: &str) -> io::Result<Output> {
     answer
 }
 
+/// Nobody waits for this answer any more. The number is the one that `ask_claude` gave.
+pub fn stop_one(pid: u32) {
+    end_family(pid, end_now);
+}
+
 /// Armstrong is closing: nobody waits for these answers any more, and nothing may ask again.
 pub fn stop_asking() {
     let Some(asked) = ASKING.lock().unwrap().take().filter(|a| !a.is_empty()) else { return };
-    let procs = Procs::now();
-    end_now(&asked.iter().flat_map(|&pid| procs.family(pid)).collect::<Vec<_>>());
+    asked.into_iter().for_each(|pid| end_family(pid, end_now));
 }
 
 /// What every tab is told about the terminal it runs in.

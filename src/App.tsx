@@ -12,6 +12,7 @@ import { isMac } from './engine';
 import { dialogOpen, numberOf, useHeld } from './held';
 import { useTabDrag } from './tabDrag';
 import { give } from './Box';
+import { reciteFor } from './recite';
 import { findTalk, focusTab } from './talk';
 import { findScreen } from './terminals';
 import { Dot, Icon, InlineEdit, Menu } from './ui';
@@ -19,6 +20,15 @@ import { Dot, Icon, InlineEdit, Menu } from './ui';
 const keys = isMac
   ? { tab: '⌘T', close: '⌘W', project: '⌘', window: '⌘N', quit: '⌘Q' }
   : { tab: 'Ctrl+Shift+T', close: 'Ctrl+Shift+W', project: 'Ctrl+', window: 'Ctrl+Shift+N', quit: 'Ctrl+Shift+Q' };
+
+/** Opens the panel to think out loud in. It stands beside the reading view, so that comes first. */
+function recite(): void {
+  const tab = activeTab(activeProject(now()));
+  const talk = findTalk(tab?.id);
+  if (!tab || !talk || !now().claudeFound) return;
+  if (talk.face !== 'reading') talk.setWay('reading');
+  reciteFor(tab.id).show();
+}
 
 /** The same keys as the system's own terminal. Every other key belongs to Claude. */
 function shortcut(e: KeyboardEvent): (() => void) | null {
@@ -31,6 +41,7 @@ function shortcut(e: KeyboardEvent): (() => void) | null {
   if (key === 'w' && e.shiftKey !== isMac) return () => project?.activeTab && void closeTab(project.activeTab);
   if (key === 'n' && e.shiftKey !== isMac) return () => void newWindow();
   if (key === 'q' && e.shiftKey && !isMac) return () => void closeAll(); // On a Mac the menu bar has it.
+  if (key === 'r' && e.shiftKey !== isMac) return recite;
   if (key === '=' || key === '+') return () => setFontSize(now().saved.fontSize + 1);
   if (key === '-') return () => setFontSize(now().saved.fontSize - 1);
   if (key === '0') return () => setFontSize(13);

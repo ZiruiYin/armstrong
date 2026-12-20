@@ -36,6 +36,11 @@ impl Procs {
         self.0.process(Pid::from_u32(pid)).is_some_and(|p| ran_at(&p.name().to_string_lossy(), p.start_time(), time))
     }
 
+    /// The second in which it began, or 0 when it is not there.
+    fn began(&self, pid: u32) -> u64 {
+        self.0.process(Pid::from_u32(pid)).map_or(0, |p| p.start_time())
+    }
+
     fn parent(&self, pid: u32) -> Option<u32> {
         let child = self.0.process(Pid::from_u32(pid))?;
         let parent = self.0.process(child.parent()?)?;
@@ -67,9 +72,20 @@ impl Procs {
             .collect()
     }
 
+    /// What was started by programs that are gone by now. Only the number of the parent still tells, so it counts from
+    /// the second that the first of them `began`.
+    fn left_by(&self, gone: &[u32], began: u64) -> Vec<u32> {
+        let children = self.0.processes().iter().filter(|(pid, p)| {
+            p.parent().is_some_and(|parent| gone.contains(&parent.as_u32()))
+                && !gone.contains(&pid.as_u32())
+                && p.start_time() >= began
+        });
+        children.flat_map(|(pid, _)| self.family(pid.as_u32())).collect()
+    }
+
     /// Nothing is running in this shell: it shows its prompt.
     pub fn idle(&self, shell: u32) -> bool {
-        let began = self.0.process(Pid::from_u32(shell)).map_or(0, |p| p.start_time());
+        let began = self.began(shell);
         // Windows gives every program a console host. That is not something you started. And a program older
         // than the shell was started by somebody else, who had this number before.
         !self.0.processes().values().any(|p| {
@@ -112,6 +128,30 @@ pub fn wait_gone(pids: &[u32], limit: Duration) {
     }
 }
 
+/// End a program and everything it started, in the way that `end` does for those that are there now.
+pub fn end_family(pid: u32, end: impl FnOnce(&[u32])) {
+    let now = Procs::now();
+    let family = now.family(pid);
+    end(&family);
+    end_late(family, now.began(pid));
+}
+
+/// What was just starting when these were told to end was not there to be seen yet. So look once more, now that
+/// they are gone and cannot start anything else.
+fn end_late(mut gone: Vec<u32>, began: u64) {
+    if began == 0 {
+        return; // The first one was gone before all this, and its number may be somebody else's.
+    }
+    for _ in 0..3 {
+        let late = Procs::now().left_by(&gone, began);
+        if late.is_empty() {
+            return;
+        }
+        end_now(&late);
+        gone.extend(late);
+    }
+}
+
 /// End these programs without asking, and wait until they are gone.
 pub fn end_now(pids: &[u32]) {
     let now = Procs::only(pids);
@@ -123,6 +163,27 @@ pub fn end_now(pids: &[u32]) {
 mod tests {
     use super::*;
     use std::time::SystemTime;
+
+    #[cfg(windows)] // On a Mac, the end of the terminal ends them too.
+    #[test]
+    fn what_was_just_starting_does_not_stay() {
+        use std::process::{Command, Stdio};
+        let mut shell = Command::new("cmd").args(["/c", "ping -n 60 127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+        let pid = shell.id();
+        let (child, began) = loop {
+            let now = Procs::now();
+            let is_child = |&p: &u32| now.0.process(Pid::from_u32(p)).unwrap().name().eq_ignore_ascii_case("ping.exe");
+            if let Some(child) = now.family(pid).into_iter().find(is_child) {
+                break (child, now.began(pid));
+            }
+        };
+        // The shell ends, and nobody knew yet what it had started.
+        shell.kill().unwrap();
+        shell.wait().unwrap();
+        assert!(Procs::only(&[child]).alive(child));
+        end_late(vec![pid], began);
+        assert!(!Procs::only(&[child]).alive(child));
+    }
 
     #[test]
     fn a_number_used_again_is_somebody_else() {

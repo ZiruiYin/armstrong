@@ -28,6 +28,8 @@ export interface Start {
   addons: Selection;
   /** Only to look at what Claude offers: none of your own hooks run. */
   quiet?: boolean;
+  /** Only to write down what you say. It can do nothing else. */
+  listens?: boolean;
 }
 
 export interface Size { cols: number; rows: number }
@@ -48,6 +50,8 @@ export function tabOpen(tabId: string, cwd: string, size: Size, claude: Start | 
   return invoke<number>('tab_open', { tabId, cwd, size, claude, screen, news });
 }
 export const tabWrite = (tabId: string, data: string) => invoke<void>('tab_write', { tabId, data });
+/** Hold Space down there, or let it go. */
+export const tabHold = (tabId: string, down: boolean) => invoke<void>('tab_hold', { tabId, down });
 export const tabDrawn = (tabId: string, run: number, bytes: number) => invoke<void>('tab_drawn', { tabId, run, bytes });
 export const tabResize = (tabId: string, size: Size) => invoke<void>('tab_resize', { tabId, size });
 export const tabClose = (tabId: string) => invoke<void>('tab_close', { tabId });
@@ -67,6 +71,11 @@ export const claudeVersion = () => invoke<string | null>('claude_version');
 /** What a command can be given, and its other names. */
 export interface Extra { hint: string; also: string[] }
 export const commandHints = (cwd: string) => invoke<Record<string, Extra>>('command_hints', { cwd });
+
+/** What a second Claude, out of sight, makes of what you said out loud. Structure is null when it answered in another form. */
+export interface Shaped { structure: string | null; prompt: string }
+export const recite = (run: string, cwd: string, start: Start, ask: { said: string; draft: string }) => invoke<Shaped>('recite', { run, cwd, start, ask });
+export const reciteStop = (run: string) => invoke<void>('recite_stop', { run });
 
 /** Where a link, or a short Windows name such as `RUNNER~1`, really leads. Claude names files by that. */
 export const realFolder = (path: string) => invoke<string | null>('real_folder', { path });

@@ -100,11 +100,11 @@ fn claude_line(args: &[String]) -> String {
 
 /// Run Claude without a window and return what it printed.
 pub fn run_claude(args: &[&str], cwd: &Path) -> io::Result<Output> {
-    ask_claude(args, cwd, "")
+    ask_claude(args, cwd, "", |_| ())
 }
 
-/// The same, with something for it to read.
-pub fn ask_claude(args: &[&str], cwd: &Path, input: &str) -> io::Result<Output> {
+/// The same, with something for it to read. `began` hears the number to stop it with.
+pub fn ask_claude(args: &[&str], cwd: &Path, input: &str, began: impl FnOnce(u32)) -> io::Result<Output> {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     answer_of(
         Command::new("powershell.exe")
@@ -115,6 +115,7 @@ pub fn ask_claude(args: &[&str], cwd: &Path, input: &str) -> io::Result<Output> 
             .envs(ENV.iter().map(|(k, v)| (k, v)))
             .creation_flags(CREATE_NO_WINDOW),
         input,
+        began,
     )
 }
 

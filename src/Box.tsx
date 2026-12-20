@@ -5,6 +5,7 @@ import { best, lit, score, SURE } from './find';
 import type { Command } from './claude';
 import type { Menu } from './menu';
 import { Diff } from './Reading';
+import { RECITE_KEY, useRecite, type Recite } from './recite';
 import { isLong, useDraft, useTalk, type Ask, type Chip, type Choosing, type Talk } from './talk';
 import { flash, Icon } from './ui';
 
@@ -54,8 +55,9 @@ const typedIn = new Map<string, string[]>();
 /** The answers so far, when Claude asks more than one thing at once. */
 interface Form { at: number; picks: string[][] }
 
-export function Box({ talk, home, menu, over }: { talk: Talk; home: string; menu: Menu | undefined; over: boolean }) {
+export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Recite; home: string; menu: Menu | undefined; over: boolean }) {
   useTalk(talk);
+  useRecite(recite);
   const draft = useDraft(talk);
   const { text, caret, chips, shell } = draft;
   const el = useRef<HTMLTextAreaElement>(null);
@@ -92,7 +94,7 @@ export function Box({ talk, home, menu, over }: { talk: Talk; home: string; menu
   useEffect(() => {
     const focus = () => el.current?.focus({ preventScroll: true });
     talk.focusBox = focus;
-    focus();
+    if (!recite.here) focus();
     return () => { if (talk.focusBox === focus) talk.focusBox = null; };
   }, [talk]);
 
@@ -421,7 +423,7 @@ export function Box({ talk, home, menu, over }: { talk: Talk; home: string; menu
   const next = waiting.filter((w) => !w.text.startsWith('<task-notification'));
 
   return (
-    <section ref={sheet} className={`box${shell ? ' shell' : ''}${over ? ' over' : ''}`} aria-label="Message to Claude" onMouseDown={(e) => e.target !== el.current && !(e.target as Element).closest('.ask-code, .ask-diff') && e.preventDefault()}>
+    <section ref={sheet} className={`box${shell ? ' shell' : ''}${over ? ' over' : ''}`} aria-label="Message to Claude" onFocus={() => { recite.here = false; }} onMouseDown={(e) => e.target !== el.current && !(e.target as Element).closest('.ask-code, .ask-diff') && e.preventDefault()}>
       {list && (
         <div className="list" ref={shown}>
           {ask ? <AskHead ask={ask} talk={talk} asking={asking} picks={picks} goTo={(i) => setForm({ ...picks, at: i })} option={question?.options[sel]} /> : list.head && <div className="list-head">{list.head}</div>}
@@ -466,6 +468,7 @@ export function Box({ talk, home, menu, over }: { talk: Talk; home: string; menu
       </div>
       <div className="tools">
         <button className="tool-btn" aria-label="Add" aria-expanded={open === 'plus'} title="Add a file, a folder or a command" onClick={() => { setOpen(open === 'plus' ? null : 'plus'); el.current?.focus(); }}><Icon name="plus" /></button>
+        <button className="tool-btn recite-btn" aria-expanded={recite.open} title={`Think out loud, and make a prompt of it (${RECITE_KEY})`} onClick={() => { if (!recite.open) return recite.show(); recite.hide(); el.current?.focus(); }}>Recite</button>
         {seen.mode && <button className={/manual|default/.test(seen.mode) ? 'tool-btn way' : 'tool-btn way set'} title="What Claude may do without asking (Shift+Tab)" onClick={() => { talk.key('\x1b[Z'); el.current?.focus(); }}>{seen.mode[0]!.toUpperCase() + seen.mode.slice(1)}</button>}
         <span className="space">{seen.notes.map((n) => <span key={n} className="room" title={n}>{n}</span>)}</span>
         {talk.model && <button className="tool-btn model" title="Choose another model" onClick={() => command('/model')}>{talk.model}</button>}

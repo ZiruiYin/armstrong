@@ -33,6 +33,12 @@ pub struct Start {
     /// Only to look at: your own hooks do not run for it, and it does not show up on your other devices.
     #[serde(default)]
     quiet: bool,
+    /// Only to write down what you say: Claude's own way to talk to it, without anything else.
+    #[serde(default)]
+    listens: bool,
+    /// It may not do anything at all. Only this side can say so.
+    #[serde(skip)]
+    no_tools: bool,
 }
 
 impl Selection {
@@ -60,6 +66,11 @@ impl Selection {
 }
 
 impl Start {
+    /// For a Claude that only has to write something down. Nobody looks at what it does, so it may do nothing.
+    pub fn only_to_write(self) -> Self {
+        Self { quiet: true, no_tools: true, ..self }
+    }
+
     /// The words after `claude`. The session's choices, and where Claude tells what it does (`hooks`), go
     /// into a file in `dir`, Armstrong's own folder, never into Claude's settings.
     pub fn args(&self, dir: &Path, hooks: Option<Value>) -> Result<Vec<String>, String> {
@@ -79,11 +90,26 @@ impl Start {
             args.extend(["--name".into(), name.clone()]);
         }
         let mut settings = self.addons.settings();
-        if self.quiet {
+        if self.quiet || self.listens {
             settings.insert("disableAllHooks".into(), true.into());
             settings.insert("remoteControlAtStartup".into(), false.into());
         } else if let Some(hooks) = hooks {
             settings.insert("hooks".into(), hooks);
+        }
+        if self.no_tools || self.listens {
+            // Every tool has to ask first, also one that your settings or the project's allow. Nobody answers, so
+            // it is refused. Taking the tools away would change what Claude is sent, and cost the whole conversation again.
+            settings.insert("permissions".into(), json!({ "ask": ["*"] }));
+        }
+        if self.listens {
+            // It writes while Space is held, and never sends by itself.
+            settings.insert("voice".into(), json!({ "enabled": true, "mode": "hold", "autoSubmit": false }));
+            // Without the cursor that goes up and down with your voice.
+            settings.insert("prefersReducedMotion".into(), true.into());
+            // It may be closed at once. In full screen Claude takes that for a crash, and after two of them it
+            // turns full screen off for all your sessions.
+            settings.insert("tui".into(), "default".into());
+            args.push("--strict-mcp-config".into()); // No MCP servers have to start for this.
         }
         if !settings.is_empty() {
             let sessions = dir.join("sessions");
@@ -121,7 +147,7 @@ pub fn command_hints(dir: &Path, cwd: &Path) -> Option<BTreeMap<String, Extra>> 
     fs::create_dir_all(dir).and_then(|()| fs::write(&settings, r#"{"disableAllHooks":true}"#)).ok()?;
     let args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--no-session-persistence", "--settings", settings.to_str()?];
     let ask = json!({ "type": "control_request", "request_id": "1", "request": { "subtype": "initialize" } });
-    let said = platform::ask_claude(&args, cwd, &format!("{ask}\n")).ok()?;
+    let said = platform::ask_claude(&args, cwd, &format!("{ask}\n"), |_| ()).ok()?;
     hints_in(&String::from_utf8_lossy(&said.stdout))
 }
 
@@ -201,6 +227,22 @@ mod tests {
         let dir = std::env::temp_dir().join("armstrong-test-quiet");
         let args = start.args(&dir, Some(json!({ "Stop": [] }))).unwrap();
         assert_eq!(fs::read_to_string(&args[3]).unwrap(), r#"{"disableAllHooks":true,"remoteControlAtStartup":false}"#);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn one_that_listens_can_do_nothing_else() {
+        let start: Start =
+            serde_json::from_value(json!({ "sessionId": "00000000-0000-4000-8000-000000000004", "listens": true })).unwrap();
+        let dir = std::env::temp_dir().join("armstrong-test-listens");
+        let args = start.args(&dir, Some(json!({ "Stop": [] }))).unwrap();
+        assert!(args.contains(&"--strict-mcp-config".to_string()));
+        let file = &args[args.iter().position(|a| a == "--settings").unwrap() + 1];
+        let settings: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(settings, json!({
+            "disableAllHooks": true, "remoteControlAtStartup": false, "permissions": { "ask": ["*"] },
+            "voice": { "enabled": true, "mode": "hold", "autoSubmit": false }, "prefersReducedMotion": true, "tui": "default",
+        }));
         let _ = fs::remove_dir_all(dir);
     }
 }

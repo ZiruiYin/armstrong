@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.5.4, 2026-12-19. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.6.0, 2026-12-19. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -167,6 +167,40 @@ the title, switch between the two, and what you typed goes along. Three things a
 - **Long conversations.** The last megabyte is read first, and the part before it when you scroll up.
 - Highlighting text copies it at once. Pulling across a step does not open it.
 
+### Recite
+
+A panel at the right of the reading view, to think out loud in. You press Record and talk, or type, and get back a
+**structure** to read and a **prompt** to edit. Then you copy that, or put it in the box. The state of each tab is in
+`src/recite.ts`, the panel in `src/RecitePanel.tsx`, and the Claude behind it in `src-tauri/src/claude/recite.rs`.
+
+- **A second Claude does it**, out of sight: a copy of the session that is never saved. So it knows the conversation, and
+  the conversation does not know about it. It also works while Claude is answering.
+- **It cannot do anything.** People say "delete those files" out loud. Two things together stop that: `--permission-mode
+  dontAsk`, which says no to all that would need a question, and `"ask": ["*"]` in its settings file, which makes every
+  tool need one. Without the second, a tool that the project always allows still runs: we tried it, and a file was made.
+  `"deny": ["*"]` is safe too, but takes the tools out of what Claude is given. Then it has to read the whole
+  conversation as new, which is slow and costs more.
+- **Your words go in through stdin only**, never on a command line, where other programs can see them.
+- **Record** (`src/hear.ts`) uses Claude's own voice feature, which writes down what you say while Space is held. Another Claude, out
+  of sight, starts when the panel opens, so that it is ready when you press Record. Then Space is held for it, and the words are
+  read from its box, the grey ones too, so you see them while you talk. Letting go gives the last words.
+  - Space is held on the Rust side (`tabs.rs`), because the clock of a web page goes slowly when its window is out of sight.
+  - It is started for this only: it may use no tool, runs no hooks and no MCP servers, and is never sent anything. It is used once.
+  - It never starts in full screen. Claude takes a full-screen Claude that is closed within ten seconds for a crash, and after two of
+    those it turns full screen off for all your sessions.
+  - When it ends by itself while you talk, another one goes on at once. After three minutes without a word it stops.
+  - It listens only while the panel is in sight. Closing the panel or going to another tab stops it, and keeps the words.
+- **Nothing is sent by itself.** Put in box adds the prompt after what is in Armstrong's box. If a shell command is
+  there, it says no, because the prompt would become a part of that command.
+- **Saying more.** Shape gives Claude all you said, and the prompt with your changes. When what you said is about something
+  new, the old prompt is left out, unless you changed it and did not use it yet.
+- **The answer** has two parts between tags. If Claude forgets the tags around the prompt, all of it is the prompt, so
+  that nothing is lost.
+- **Escape** stops the shaping, or closes the panel. It never goes on to Claude. After 120 seconds the shaping is stopped.
+- **Your words** are kept by session for the newest 20, at most a second after you type them. After `/clear` they go
+  along to the new session. They are removed with the session.
+- In a window narrower than 900 pixels the panel lies over the conversation.
+
 ### The scroll bar of the terminal
 
 - It sits in the empty strip at the right of the terminal and hides when there is nothing to scroll.
@@ -271,6 +305,8 @@ the title, switch between the two, and what you typed goes along. Three things a
 | Hints for commands | `initialize`, as Claude's own SDK asks it | Only through the SDK |
 | Rename | Add one `custom-title` line to the conversation file, as Claude's own SDK does | Only through the SDK |
 | Plugins from a folder | `claude --plugin-dir <folder>` | Yes |
+| What you say, as text | Claude's voice feature: `voice` in that settings file, Space held down, and its box read from the terminal (`src/claude.ts`) | The setting is. Reading its box is **not** |
+| A prompt out of what you say | `claude -p --resume <id> --fork-session --no-session-persistence --permission-mode dontAsk --max-turns 1`, with `"ask": ["*"]` in its own settings file | Yes |
 | Order by most used | Usage counts in `~/.claude.json` | **No** |
 
 A Claude that was killed leaves its file in `~/.claude/sessions/`, and its process number can go to another
@@ -323,6 +359,8 @@ The previous copy is kept, and used if the file is damaged.
 The file also has `window`, and the first window's view inside `screen`. Those are for 0.3.0 and older, so that
 you can go back to them. They show every open project in their one window.
 
+What you said in Recite is not in this file. It is in the window's own storage (`localStorage`), under `recite <session id>`.
+
 An add-on missing from a session's list follows your normal Claude settings. Conversations are never
 copied here. They stay where Claude keeps them.
 
@@ -336,6 +374,9 @@ copied here. They stay where Claude keeps them.
 | A saved conversation is gone | The tab says so and offers a new session |
 | PowerShell ends (you typed `exit`) | The tab closes, as in Windows Terminal |
 | Save Selection fails to restart | The old selection comes back, and a message says why |
+| Recite fails, for example at a usage limit | Claude's own words for it in the panel. What you said is still there |
+| Record hears nothing, or may not use the microphone | Claude's own words for it in the panel |
+| The Claude behind Recite wanted to use a tool | "Claude tried to do this instead of writing it down. Try again." |
 
 ## 8. What was tested
 
@@ -343,7 +384,7 @@ copied here. They stay where Claude keeps them.
 off the screen, twice, with a stand-in for Claude, and uses it: tabs, titles, renaming, fast typing,
 dragging, Save Selection, the closing question, a second window, and everything coming back. At the same time it
 does this with a second Armstrong for the reading view, where the stand-in has a screen, a file and hooks like Claude's:
-sending, steps, questions, plans, the lists, Claude's own screens, and long conversations. It also checks
+sending, steps, questions, plans, the lists, Claude's own screens, long conversations, and Recite. It also checks
 that nothing keeps running. `test/sessions.mjs` compares our list with Claude's own SDK: no differences in 116
 folders on this computer.
 
@@ -360,6 +401,13 @@ changed and then accepted, messages that wait, stopping, going back, `/model`, `
 a picture, long pastes, `!`, `@`, `/add-dir`, the editor with Ctrl+G, larger letters and a narrow window. The reader was
 compared with the links between the lines in 13 long conversations: the same messages in 12, and one more in the last.
 
+**By hand, with real Claude Code 2.1.353 on Windows**, for Recite, typed and not spoken: with and without a conversation, while
+Claude answered, after `/clear`, saying more after changing the prompt, half in Chinese, 6,000 letters at once, "just
+delete the readme" in a project that always allows `rm`, stopping it, and killing Armstrong a second after typing. The
+conversation's file stayed the same, byte for byte, and the sessions list had nothing new. In a conversation of 150,000
+tokens, with Opus 5.5, it took 8 seconds, and all but 1,400 tokens came from Claude's cache. Claude's voice feature was tried with a
+real microphone for 25 seconds, out of sight and started in the same way, but not yet with the Record button itself.
+
 **Not tried yet:** a Chinese input method, dropping files with a real mouse, the system's folder picker, bringing the window forward, a pull
 request made by real Claude in the reading view, and real Claude on a Mac.
 
@@ -374,6 +422,8 @@ Everything not listed here is the same code and behaves the same.
 | New, close, next tab | `Ctrl+Shift+T`, `Ctrl+Shift+W`, `Ctrl+Tab` | `Cmd+T`, `Cmd+W`, `Ctrl+Tab` |
 | Go to a project | `Ctrl+1` to `Ctrl+9` | `Cmd+1` to `Cmd+9` |
 | New window, close all windows | `Ctrl+Shift+N`, `Ctrl+Shift+Q` | `Cmd+N`, `Cmd+Q` |
+| Recite | `Ctrl+Shift+R` | `Cmd+R` |
+| The microphone | Windows' own switch for desktop apps | macOS asks once. `src-tauri/Info.plist` says why |
 | Virtual desktops | Windows go back to theirs | macOS has no way to ask for that |
 | Copy and paste | `Ctrl+C` with text selected, `Ctrl+V` | `Cmd+C`, `Cmd+V` |
 | Paste an image | `Alt+V` | `Ctrl+V` |

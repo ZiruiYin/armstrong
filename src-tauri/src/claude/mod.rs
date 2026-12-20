@@ -5,6 +5,7 @@ pub mod addons;
 pub mod history;
 pub mod hooks;
 pub mod live;
+pub mod recite;
 mod servers;
 pub mod sessions;
 pub mod skills_folder;

@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.5.4.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
+**Version 0.6.0.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
 been built there yet. Nobody has used it on a Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -67,6 +67,23 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 | Claude's recap, after you were away for a while, is a quiet grey text that begins with "Recap" | checked | not built yet |
 | A long conversation opens at its end, and the rest comes when you scroll up | checked | not built yet |
 
+## Recite (beside the conversation)
+
+Press Record and say what you think, also when it is a mess. Claude makes a prompt of it that you can send.
+
+| Feature | Windows | Mac |
+|---|---|---|
+| The Recite button next to +, or Ctrl+Shift+R (Cmd+R on a Mac), opens a panel at the right. Each tab has its own | works | not built yet |
+| Record writes down what you say while you talk. Pauses are fine. Stop, Esc or Shape ends it | checked | not built yet |
+| It listens only while you can see the panel, and stops by itself after three minutes without a word | checked | not built yet |
+| Shape, or Ctrl+Enter, turns what you said into a structure to read and a prompt to edit. It knows the conversation | works | not built yet |
+| None of it gets into the conversation, and the Claude that shapes it cannot do anything, also when you say "delete that file" | works | not built yet |
+| Put in box adds the prompt to what is in the box. It is never sent for you | works | not built yet |
+| Copy takes the prompt as it is now, with your changes | checked | not built yet |
+| Say more and shape again: your own changes in the prompt stay | works | not built yet |
+| Works while Claude is answering. Esc stops the shaping, not Claude | works | not built yet |
+| Your words are still there after you close the panel, after `/clear`, and after a crash | works | not built yet |
+
 ## Session tabs and terminal
 
 | Feature | Windows | Mac |
@@ -117,6 +134,10 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
   reading view is ever wrong, **Terminal** has the real thing.
 - The first time in a project, the list behind `/` takes about ten seconds to appear: a second Claude, out of sight, opens its
   own list to read it. It is never asked anything. The list is read again once a day, and after a Claude update.
+- Record uses Claude's own voice feature, as when you hold Space in Claude. So the sound goes to Anthropic, and you have to be
+  logged in with a claude.ai account. It writes English, or the language that you set in Claude. Claude has no Chinese for this.
+- Each time you press Shape, Claude reads the conversation once more. That counts towards your Claude limits.
+- Recite keeps your words for the 20 sessions you used it in last.
 - A tick can leave an MCP server out of a session, but cannot bring back one you switched off with `/mcp`.
   Servers that come with a plugin go on and off with it. Connectors from claude.ai are not listed.
 - A global skills folder chosen in Settings works in Armstrong only, not in a Claude started elsewhere.
@@ -124,6 +145,11 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 
 ## Changes
 
+- **0.6.0** (2026-12-19): **Recite**, a panel beside the conversation to think out loud in. Press Record and talk: your
+  words appear while you speak. Then press Shape. A second Claude, out of sight, knows the conversation and turns your
+  words into a structure to look at and a prompt to edit. Copy it, or put it in the box. Nothing is sent for you, your
+  words do not get into the conversation, and the second Claude may not use any tool.
+  Fixed: closing a tab in the moment that it started could leave its Claude running, out of sight.
 - **0.5.4** (2026-12-19): Claude's recap is a quiet grey text under the answer now. It was in a blue box, which stood
   out more than the answer itself and did not say what it was.
 - **0.5.3** (2026-12-19): the reading view is steady on a slow or busy computer. Before, the terminal could come

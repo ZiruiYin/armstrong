@@ -6,6 +6,7 @@ import {
   apply, combine, difference, firstTime, folderName, moved, newProject, nothing, projectUpToDate, samePath, uid, upToDate,
   type Addon, type AddonKind, type Addons, type Folder, type Known, type Live, type Now, type Patch, type Project, type Saved, type Selection, type Session, type Status, type Tab,
 } from './model';
+import { dropRecite, forgetRecite, saveRecites } from './recite';
 import { dropTalk, talkFor } from './talk';
 import { allScreens, dropScreen, findScreen, screenFor } from './terminals';
 
@@ -83,6 +84,7 @@ let sending: Promise<void> = Promise.resolve();
 
 export function saveNow(): Promise<void> {
   clearTimeout(saving);
+  saveRecites();
   const { saved } = now();
   const patch = difference(sent, saved, isHere);
   if (patch) {
@@ -113,7 +115,7 @@ function onChanged(patch: Patch): void {
 
 export const notice = (text: string | null): void => set({ notice: text });
 
-const ask = (q: Omit<Question, 'answer'>): Promise<boolean> =>
+export const ask = (q: Omit<Question, 'answer'>): Promise<boolean> =>
   new Promise((resolve) => set({ question: { ...q, answer: (yes) => { set({ question: null }); resolve(yes); } } }));
 
 /* ---------- Small changes to what is saved ---------- */
@@ -246,6 +248,7 @@ function endTab(tabId: string): void {
   findScreen(tabId)?.stopped();
   dropScreen(tabId);
   dropTalk(tabId);
+  dropRecite(tabId);
   set({ runs: without(now().runs, tabId), ticks: without(now().ticks, tabId), queued: now().queued.filter((q) => q !== tabId) });
 }
 
@@ -434,6 +437,7 @@ export async function removeSession(projectId: string, sessionId: string): Promi
   for (const t of project?.tabs.filter((x) => x.sessionId === sessionId) ?? []) await closeTab(t.id, true);
   try {
     await engine.removeSession(sessionId);
+    forgetRecite(sessionId);
     change((s) => ({
       ...s,
       sessions: without(s.sessions, sessionId),

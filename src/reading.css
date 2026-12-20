@@ -1,12 +1,13 @@
 /* The conversation, drawn to be read. Two edges run from top to bottom: the outer one, of the box, your
    messages and the steps, and the inner one, where every line of text begins. What is yours is on paper, what is
    Claude's is on the black. */
-.face {
+.sides { position: absolute; inset: 0; display: flex; }
+.face, .recite {
   --in: 18px; --size: 16px;
   --panel: #1d2425; --panel-up: #283132; --deep: #151b1c; --edge: #2e3839;
   --add: #7fd79f; --cut: #f08a7f; --web: #9fd0f2; --card: #c3c5c0; --card-up: #e3e4e0; --say: #e3e8e5; --dim: #aab6b1; --code: #cdd6d2;
-  position: absolute; inset: 0; container-type: inline-size;
 }
+.face { position: relative; flex: 1; min-width: 0; container-type: inline-size; }
 .hold.away { transform: translateX(-200vw); } /* It keeps its size, and is not drawn while it is out of sight. */
 .term-host { overflow: hidden; }
 
@@ -255,6 +256,42 @@ pre.diff { display: grid; grid-template-columns: auto auto minmax(0, 1fr); paddi
 .send.ready { background: var(--gold); color: var(--ink); }
 .send.ready:hover { background: #ffc54f; }
 .stop { flex: none; height: 30px; margin-left: 6px; padding: 0 14px; border-radius: 8px; background: var(--ink); color: var(--s-on-ink); font-weight: calc(var(--w) + 100); }
+
+/* Thinking out loud, beside the conversation. What you write is on paper, as in the box and in your messages. What
+   Claude makes of it is on the black. */
+.recite { --in: 0px; --size: 15px; flex: none; width: min(380px, 45%); display: flex; flex-direction: column; padding: 8px 14px 14px; border-left: 1px solid var(--edge); background: var(--term); color: var(--say); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #46524f transparent; }
+.recite > * { flex: none; }
+.recite > header { display: flex; align-items: center; justify-content: space-between; height: 24px; margin-bottom: 4px; }
+.recite h2 { font-size: 15px; color: #fff; }
+.recite .icon-btn { color: var(--term-soft); }
+.recite .icon-btn:hover { background: var(--term-up); color: #fff; }
+.recite label, .recite h3 { margin: 8px 0 5px; color: var(--dim); font-size: 13.5px; font-weight: calc(var(--w) + 60); }
+.recite label small { margin-left: 8px; color: var(--term-soft); font-size: 13px; font-weight: var(--w); }
+.recite textarea { width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; resize: none; background: var(--paper); color: var(--ink); caret-color: var(--ink); font-size: var(--size); line-height: 1.5; scrollbar-width: thin; scrollbar-color: #8b938f transparent; }
+.recite textarea::placeholder { color: #505856; opacity: 1; }
+.recite textarea::selection { background: #7fb2dd; color: var(--ink); }
+.recite .said { flex: 2 1 110px; min-height: 58px; }
+.recite .prompt { flex: 5 1 140px; min-height: 82px; background: var(--card); }
+.recite .structure { flex: 0 1 auto; min-height: 66px; max-height: 29%; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #46524f transparent; user-select: text; }
+.recite .structure h3 { margin-top: 0; }
+.recite .prose { font-size: 14.5px; line-height: 1.5; }
+.recite .old { opacity: 0.45; }
+.recite .acts { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+/* In a low window the rest scrolls behind these. */
+.recite .prompt + .acts { position: sticky; bottom: -14px; margin: 0 -14px -14px; padding: 8px 14px 14px; background: var(--term); }
+.recite .btn { border-radius: 8px; }
+.recite .btn.primary { border-radius: 0; }
+.recite .word { min-height: 12px; padding: 8px 0 2px; color: var(--dim); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.recite .word p { display: flex; align-items: center; gap: 9px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.recite .word .bad { color: var(--cut); }
+.recite .said + .acts > :last-child { margin-left: auto; }
+.rec { flex: none; width: 11px; height: 11px; border-radius: 50%; background: #ff5a4f; animation: rec 1.4s ease-in-out infinite; }
+@keyframes rec { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .rec { animation: none; } }
+
+@media (max-width: 900px) { /* Over the conversation, as the sessions panel is. */
+  .recite { position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; width: min(380px, 92%); box-shadow: 0 0 30px rgb(0 0 0 / 0.5); }
+}
 
 @container (max-width: 700px) {
   .row { grid-template-columns: minmax(0, 1fr) auto; }

@@ -2,10 +2,14 @@
 // Typing: "work 3" is busy for 3 seconds, "ask" waits for an answer, "/clear" begins a new session,
 // "/exit" leaves, "learn name" adds a global skill, "pages 900" shows that many lines in full screen
 // and scrolls them itself until you type q ("pages 900 slow 500" takes 500 ms to answer), and anything else is answered.
+// With -p it is asked one thing: about its commands, or to make a prompt of what you said out loud. There "slow",
+// "odd", "tool" and "limit" are things that can go wrong.
+// When it is started to listen, it writes down words as if you spoke: see hearing-claude.mjs.
 // In a folder called "talking", and when it is only looked at, it has a screen like Claude's: see talking-claude.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { hear } from './hearing-claude.mjs';
 import { hints, talk } from './talking-claude.mjs';
 
 const args = process.argv.slice(2);
@@ -28,6 +32,24 @@ if (args[0] === 'plugin') {
 if (args[0] === '--version') {
   console.log('9.9.9 (Claude Code)');
   process.exit();
+}
+if (args[0] === '-p' && after('--output-format') === 'json') {
+  let text = '';
+  for await (const part of process.stdin.setEncoding('utf8')) text += part;
+  const between = (tag) => new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(text)?.[1];
+  const [said, draft] = [between('said'), between('draft')];
+  const reply = (more) => { console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, ...more })); process.exit(); };
+  const chosen = JSON.parse(fs.readFileSync(after('--settings'), 'utf8'));
+  const safe = after('--permission-mode') === 'dontAsk' && after('--max-turns') === '1' && args.includes('--no-session-persistence') && chosen.permissions?.ask?.[0] === '*' && chosen.disableAllHooks;
+  if (!safe || !said || args.some((a) => a.includes(said))) reply({ is_error: true, result: `NOT SAFE: ${args.join(' ')}` });
+  if (said === 'slow') await new Promise((r) => setTimeout(r, 30_000));
+  if (said === 'tool') reply({ subtype: 'error_max_turns', is_error: true, errors: ['Reached maximum number of turns (1)'] });
+  if (said === 'limit') reply({ is_error: true, result: 'You reached your limit.' });
+  if (said === 'odd') reply({ result: 'ODD <answer>' });
+  const from = after('--resume');
+  const known = from && fs.globSync(path.join(root, 'projects', '*', `${from}.jsonl`).replaceAll('\\', '/')).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(JSON.parse));
+  const last = known?.findLast((l) => l.type === 'user' && typeof l.message.content === 'string' && !l.message.content.startsWith('<'))?.message.content;
+  reply({ result: `<structure>\n- Goal: ${said}\n- Knows: ${last ?? 'nothing'}\n</structure>\n<prompt>\nSHAPED ${said}${draft ? `\nKEPT ${draft}` : ''}\n</prompt>` });
 }
 if (args[0] === '-p') {
   const asked = JSON.parse(await new Promise((r) => readline.createInterface({ input: process.stdin }).once('line', r)));
@@ -75,6 +97,13 @@ if (asks) {
 
 const settings = after('--settings');
 const chosen = settings ? JSON.parse(fs.readFileSync(settings, 'utf8')) : {};
+if (chosen.voice) {
+  const safe = chosen.disableAllHooks && chosen.permissions?.ask?.[0] === '*' && chosen.voice.mode === 'hold' && chosen.voice.autoSubmit === false && chosen.tui === 'default';
+  if (!safe) process.exit(1);
+  report('idle');
+  hear({ root });
+  await new Promise(() => undefined);
+}
 if (path.basename(process.cwd()) === 'talking' || chosen.disableAllHooks) {
   const earlier = resumed ? fs.readFileSync(file(), 'utf8').split('\n').filter(Boolean).map(JSON.parse) : [];
   talk({ session: () => id, newSession: () => { id = crypto.randomUUID(); report('idle'); }, file, report, leave, settings: chosen, earlier });

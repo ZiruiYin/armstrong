@@ -88,27 +88,27 @@ export function dialogIn(rows: string[], box: boolean): Dialog | null {
   };
 }
 
-/** What is on a line: all that counts, or only what is in grey. */
-const letters = (line: IBufferLine | undefined, cols: number, grey = false): string => {
+/** What is on a line: what counts, only what is in grey, or both. */
+const letters = (line: IBufferLine | undefined, cols: number, which: 'sure' | 'grey' | 'all' = 'sure'): string => {
   let text = '';
-  for (let x = grey ? 2 : 0; line && x < cols; x++) {
+  for (let x = which === 'grey' ? 2 : 0; line && x < cols; x++) {
     const cell = line.getCell(x);
     if (!cell || !cell.getWidth()) continue;
     // The grey example is dim. Its first letter may be under the cursor, which is drawn the other way round.
     const example = !!cell.isDim() || (!!cell.isInverse() && !!line.getCell(x + 1)?.isDim());
-    text += example !== grey ? ' ' : cell.getChars() || ' ';
+    text += which !== 'all' && example !== (which === 'grey') ? ' ' : cell.getChars() || ' ';
   }
   return text.trimEnd();
 };
 
 /** What is typed, put together again from the lines it was drawn on. */
-function typedIn(term: Terminal, from: number, to: number): string {
+function typedIn(term: Terminal, from: number, to: number, which: 'sure' | 'all' = 'sure'): string {
   const buffer = term.buffer.active;
   const width = term.cols - 2;
   let text = '';
   let before = '';
   for (let y = from; y < to; y++) {
-    const row = letters(buffer.getLine(buffer.baseY + y), term.cols).slice(2);
+    const row = letters(buffer.getLine(buffer.baseY + y), term.cols, which).slice(2);
     if (y === from) text = row;
     // A word that had no room any more went to the next line. Anything else is a line of its own.
     else if (before.length >= width - 1) text += row;
@@ -131,9 +131,24 @@ function workingIn(rows: string[]): string | null {
   return null;
 }
 
+const rowsOf = (term: Terminal): string[] =>
+  Array.from({ length: term.rows }, (_, i) => term.buffer.active.getLine(term.buffer.active.baseY + i)?.translateToString(true) ?? '');
+
+/** While you talk to Claude: if it listens, or goes over the last words, and what it has heard. Words it is not sure of are grey. */
+export function hearsIn(term: Terminal): { box: boolean; state: 'on' | 'last' | null; words: string; trouble: string } {
+  const rows = rowsOf(term);
+  const box = boxIn(rows);
+  if (!box) return { box: false, state: null, words: '', trouble: '' };
+  const below = rows.slice(box.end + 1);
+  const state = below.some((r) => /\blistening…/i.test(r)) ? 'on' : below.some((r) => /\btranscribing…/i.test(r)) ? 'last' : null;
+  const trouble = below.flatMap((r) => r.split(/ · |\s{3,}/)).find((n) => /voice|dictation|speech|microphone|audio/i.test(n) && !/hold .* to/i.test(n)) ?? '';
+  const words = state ? typedIn(term, box.top + 1, box.end, 'all').trim() : '';
+  return { box: true, state, words: words.startsWith('Try "') ? '' : words, trouble: trouble.trim() };
+}
+
 export function look(term: Terminal): Look {
   const buffer = term.buffer.active;
-  const rows = Array.from({ length: term.rows }, (_, i) => buffer.getLine(buffer.baseY + i)?.translateToString(true) ?? '');
+  const rows = rowsOf(term);
   if (!rows.some((r) => r.trim())) return NOTHING;
   const box = boxIn(rows);
   const seen: Look = { ...NOTHING, empty: false, ask: dialogIn(box ? rows.slice(0, box.top) : rows, !!box) };
@@ -144,7 +159,7 @@ export function look(term: Terminal): Look {
   const below = rows[box.end + 1] ?? '';
   seen.box = true;
   seen.typed = typedIn(term, box.top + 1, box.end);
-  const grey = seen.typed ? '' : letters(buffer.getLine(buffer.baseY + box.top + 1), term.cols, true).trim();
+  const grey = seen.typed ? '' : letters(buffer.getLine(buffer.baseY + box.top + 1), term.cols, 'grey').trim();
   seen.suggests = /^(Try "|Press up )|…$/.test(grey) || box.end > box.top + 2 ? '' : grey;
   seen.working = workingIn(rows.slice(Math.max(0, box.top - 16), box.top)) ?? (/to interrupt/.test(below) ? '' : null);
   seen.mode = /(?:⏸|⏵+)\s*(.+?) on\b/.exec(below)?.[1] ?? '';

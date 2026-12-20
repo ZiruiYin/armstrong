@@ -1,13 +1,13 @@
 //! One real terminal per tab: a shell on one side, the screen on the other.
 
 use crate::platform;
-use crate::procs::{Procs, wait_gone};
+use crate::procs::{end_family, wait_gone};
 use portable_pty::{ChildKiller, MasterPty, PtySize, native_pty_system};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread;
@@ -17,6 +17,10 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// How much output may wait for the screen before the program in the tab has to pause.
 const MOST_WAITING: usize = 2 * 1024 * 1024;
+
+/// A held key comes again so often, and is let go after half an hour, whatever happens.
+const AGAIN: Duration = Duration::from_millis(40);
+const MOST_HELD: u32 = 30 * 60 * 25;
 
 #[derive(Default)]
 struct Flow {
@@ -52,19 +56,23 @@ struct Tab {
     master: Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     flow: Arc<Flow>,
+    /// Space is held down in it.
+    held: AtomicBool,
 }
 
 impl Tab {
     fn end(&self) {
-        let family = Procs::now().family(self.pid);
-        self.flow.close();
-        // Closing the terminal tells the programs inside to finish, like closing a window does.
-        drop(self.master.lock().unwrap().take());
-        #[cfg(not(windows))]
-        let _ = self.killer.lock().unwrap().kill();
-        wait_gone(&family, Duration::from_secs(3));
-        #[cfg(windows)]
-        let _ = self.killer.lock().unwrap().kill();
+        self.held.store(false, Ordering::Relaxed);
+        end_family(self.pid, |family| {
+            self.flow.close();
+            // Closing the terminal tells the programs inside to finish, like closing a window does.
+            drop(self.master.lock().unwrap().take());
+            #[cfg(not(windows))]
+            let _ = self.killer.lock().unwrap().kill();
+            wait_gone(family, Duration::from_secs(3));
+            #[cfg(windows)]
+            let _ = self.killer.lock().unwrap().kill();
+        });
     }
 }
 
@@ -123,6 +131,7 @@ impl Tabs {
             master: master.clone(),
             killer: Mutex::new(child.clone_killer()),
             flow: flow.clone(),
+            held: AtomicBool::new(false),
         });
         self.open.lock().unwrap().insert(tab_id.clone(), tab);
         drop(over);
@@ -175,6 +184,23 @@ impl Tabs {
         if let Some(tab) = self.get(tab_id) {
             let _ = tab.input.send(data.into_bytes());
         }
+    }
+
+    /// Hold Space down in a tab, or let it go. A terminal only knows a held key by its coming again and again. That is
+    /// done here, because the clock of the screen goes slowly when its window is out of sight.
+    pub fn hold(&self, tab_id: &str, down: bool) {
+        let Some(tab) = self.get(tab_id) else { return };
+        if tab.held.swap(down, Ordering::Relaxed) || !down {
+            return;
+        }
+        thread::spawn(move || {
+            for _ in 0..MOST_HELD {
+                if !tab.held.load(Ordering::Relaxed) || tab.input.send(b" ".to_vec()).is_err() {
+                    break;
+                }
+                thread::sleep(AGAIN);
+            }
+        });
     }
 
     pub fn drawn(&self, tab_id: &str, run: u32, bytes: usize) {

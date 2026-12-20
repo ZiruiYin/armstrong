@@ -8,7 +8,7 @@ mod procs;
 mod state;
 mod tabs;
 
-use claude::{addons, history, hooks::Hooks, live, sessions, skills_folder, start::{self, Start}, talk};
+use claude::{addons, history, hooks::Hooks, live, recite::{self, Ask, Shaped}, sessions, skills_folder, start::{self, Start}, talk};
 use serde::Serialize;
 use serde_json::Value;
 use state::{Claim, Patch, Place, Saved, Window};
@@ -156,10 +156,16 @@ fn tab_open(
     Ok(run)
 }
 
-// The next three only pass a note on, so they are quick enough for the main thread.
+// The next four only pass a note on, so they are quick enough for the main thread.
 #[tauri::command]
 fn tab_write(tabs: State<Tabs>, tab_id: String, data: String) {
     tabs.write(&tab_id, data);
+}
+
+/// Holds Space down in a tab, or lets it go.
+#[tauri::command]
+fn tab_hold(tabs: State<Tabs>, tab_id: String, down: bool) {
+    tabs.hold(&tab_id, down);
 }
 
 #[tauri::command]
@@ -222,6 +228,19 @@ fn claude_version() -> Option<String> {
 #[tauri::command(async)]
 fn command_hints(cwd: String, saved: State<Saved>) -> BTreeMap<String, start::Extra> {
     start::command_hints(saved.dir(), Path::new(&cwd)).unwrap_or_default()
+}
+
+/// Turns what you said out loud into a prompt. `start` says what the session runs with, and `run` is a name to stop it by.
+#[tauri::command]
+async fn recite(app: AppHandle, run: String, cwd: String, start: Start, ask: Ask) -> Result<Shaped, String> {
+    // It takes some seconds, so it gets a thread of its own.
+    let shape = move || recite::shape(app.state::<Saved>().dir(), &run, Path::new(&cwd), start, &ask);
+    tauri::async_runtime::spawn_blocking(shape).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command(async)]
+fn recite_stop(run: String) {
+    recite::stop(&run);
 }
 
 #[tauri::command(async)]
@@ -531,6 +550,7 @@ fn main() {
             tab_open,
             tab_write,
             tab_drawn,
+            tab_hold,
             tab_resize,
             tab_close,
             allow,
@@ -540,6 +560,8 @@ fn main() {
             typed_before,
             claude_version,
             command_hints,
+            recite,
+            recite_stop,
             real_folder,
             project_files,
             folders,

@@ -18,7 +18,7 @@ if (!program) throw new Error('Build Armstrong first: npm run build');
 async function check(kind) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `armstrong-${kind}-`)));
   // Its own copy of the stand-in, so that what it starts can be told from what another check starts.
-  for (const f of ['stand-in-claude.mjs', 'talking-claude.mjs']) fs.copyFileSync(path.join('test', f), path.join(dir, f));
+  for (const f of ['stand-in-claude.mjs', 'talking-claude.mjs', 'hearing-claude.mjs']) fs.copyFileSync(path.join('test', f), path.join(dir, f));
   const skill = path.join(dir, 'claude', 'skills', 'write-tests');
   fs.mkdirSync(skill, { recursive: true });
   // The project is a link, as some people have. Claude keeps conversations under the real folder.

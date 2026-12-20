@@ -1,4 +1,5 @@
 import { project, tab, until as waitFor, wait } from './check';
+import { recitedBefore, reciting } from './check-recite';
 import { isMac } from './engine';
 import { findMenu } from './menu';
 import { nothing } from './model';
@@ -258,6 +259,7 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await store.closeTab(tab()!.id, true);
   await until('one tab', () => project().tabs.length === 1);
   done('each tab keeps its own words');
+  await reciting(done, { area, talk, write, say, until, must, idle });
   await say('many', 'So many.');
 }
 
@@ -274,6 +276,7 @@ export async function readAgain(done: (what: string) => void): Promise<void> {
   const questions = parts().filter((p) => /^question \d+$/.test(p));
   must(reads('HEARD "after clear"') && questions.length === 300 && questions.every((q, i) => q === `question ${i}`), `Going up should bring all of it, once and in order. It brought ${questions.length} questions, from ${questions[0]} on, and the file from ${talk().from} on. ${view.isConnected ? `The view is at ${view.scrollTop} of ${view.scrollHeight}` : 'The view was replaced'}.`);
   done('reads a long conversation from its end, and the rest when you go up');
+  await recitedBefore(done, { area, talk, write, say, until, must, idle });
   // The second time at once after it began, when there was hardly time to see that it ran.
   for (let i = 0; i < 2; i++) {
     await say('crash');

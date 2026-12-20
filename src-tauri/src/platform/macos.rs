@@ -53,7 +53,7 @@ fn claude_line(args: &[String]) -> String {
     format!("{} {}", claude_word(), args.join(" "))
 }
 
-fn in_login_shell(line: &str, cwd: &Path, input: &str) -> std::io::Result<Output> {
+fn in_login_shell(line: &str, cwd: &Path, input: &str, began: impl FnOnce(u32)) -> std::io::Result<Output> {
     answer_of(
         Command::new(login_shell())
             .args(["-l", "-i", "-c", line])
@@ -61,24 +61,25 @@ fn in_login_shell(line: &str, cwd: &Path, input: &str) -> std::io::Result<Output
             .env_clear()
             .envs(ENV.iter().map(|(k, v)| (k, v))),
         input,
+        began,
     )
 }
 
 /// Run Claude without a window and return what it printed.
 pub fn run_claude(args: &[&str], cwd: &Path) -> std::io::Result<Output> {
-    ask_claude(args, cwd, "")
+    ask_claude(args, cwd, "", |_| ())
 }
 
-/// The same, with something for it to read.
-pub fn ask_claude(args: &[&str], cwd: &Path, input: &str) -> std::io::Result<Output> {
+/// The same, with something for it to read. `began` hears the number to stop it with.
+pub fn ask_claude(args: &[&str], cwd: &Path, input: &str, began: impl FnOnce(u32)) -> std::io::Result<Output> {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    in_login_shell(&claude_line(&args), cwd, input)
+    in_login_shell(&claude_line(&args), cwd, input, began)
 }
 
 pub fn claude_found() -> bool {
     env::var_os("ARMSTRONG_CLAUDE").is_some()
         || dirs::home_dir().is_some_and(|h| h.join(".local/bin/claude").is_file())
-        || in_login_shell("command -v claude", Path::new("/"), "").is_ok_and(|o| o.status.success())
+        || in_login_shell("command -v claude", Path::new("/"), "", |_| ()).is_ok_and(|o| o.status.success())
 }
 
 /// Make `link` lead to `folder`.
@@ -162,7 +163,7 @@ mod tests {
 
     #[test]
     fn quotes_survive_the_shell() {
-        let said = in_login_shell(&format!("printf %s {}", quote("it's $HOME")), Path::new("/")).unwrap();
+        let said = in_login_shell(&format!("printf %s {}", quote("it's $HOME")), Path::new("/"), "", |_| ()).unwrap();
         assert!(String::from_utf8_lossy(&said.stdout).ends_with("it's $HOME"));
     }
 }
