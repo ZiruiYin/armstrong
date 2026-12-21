@@ -1,7 +1,7 @@
 # Armstrong features
 
-**Version 0.7.0.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
-been built there yet. Nobody has used it on a Mac with real Claude.
+**Version 0.7.0.** Works on Windows. On a Mac, 0.7.0 was built and passed the automatic check. Nobody has used it on a
+Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
 
@@ -13,9 +13,9 @@ Claude), **built, not tried**, **not built yet**.
 | Feature | Windows | Mac |
 |---|---|---|
 | `armstrong` opens it from any folder, always the same way | works | built, not tried |
-| More windows: the button next to the gear, or Ctrl+Shift+N (Cmd+N on a Mac). Drag one to another screen or desktop | checked | not built yet |
-| The X of one of several windows closes its projects; they wait under + | checked | not built yet |
-| Close all windows: a button when there is more than one, or Ctrl+Shift+Q (Cmd+Q on a Mac). They all come back next time | checked | not built yet |
+| More windows: the button next to the gear, or Ctrl+Shift+N (Cmd+N on a Mac). Drag one to another screen or desktop | checked | built, not tried |
+| The X of one of several windows closes its projects; they wait under + | checked | built, not tried |
+| Close all windows: a button when there is more than one, or Ctrl+Shift+Q (Cmd+Q on a Mac). They all come back next time | checked | built, not tried |
 | A window comes back on the virtual desktop it was on | works | not possible |
 | Typing the command again brings a window forward: one you can already see, or the one you used last | built, not tried | built, not tried |
 | Comes back with the same projects, tabs and layout, also after a crash | works | checked |
@@ -30,11 +30,11 @@ Claude), **built, not tried**, **not built yet**.
 | Feature | Windows | Mac |
 |---|---|---|
 | A tab for each project folder | works | checked |
-| A project is open in one window only. Opening it in another goes to the window that has it | checked | not built yet |
+| A project is open in one window only. Opening it in another goes to the window that has it | checked | built, not tried |
 | Hold Ctrl (Cmd on a Mac) to number the projects from left to right, and press 1 to 9 to go to one. Each window counts its own | works | built, not tried |
 | Drag a project tab to another place in the row; the order comes back next time | works | built, not tried |
 | + lists your 10 most recent projects. Picking one brings it back with its settings, folders and tabs | works | checked |
-| The x next to a closed project takes it off that list. Choose Folder brings it back as it was | checked | not built yet |
+| The x next to a closed project takes it off that list. Choose Folder brings it back as it was | checked | built, not tried |
 | Choose Folder, under that list, opens File Explorer's (or Finder's) folder window | built, not tried | built, not tried |
 | Opening a project brings up its most recent session; a new one only if it has none | works | checked |
 | Gear: starting plugins, MCP servers and skills for new sessions | works | built, not tried |
@@ -46,27 +46,27 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 
 | Feature | Windows | Mac |
 |---|---|---|
-| What Claude says is text to read, with headings, lists, tables and code. It appears while Claude writes it | works | not built yet |
-| Each step is one closed line: what Claude ran, read or changed, and how it went. Open it to see everything | works | not built yet |
-| Uses the whole width of the window | works | not built yet |
-| Highlight text to copy it, in the conversation and in the terminal | works | not built yet |
-| A box to type in. Shift+Enter makes a new line, and all other keys go to Claude as before | works | not built yet |
-| `/` lists all of Claude's commands and your skills, with what they do, also by their other names | works | not built yet |
-| A `/` in the middle of a message lists them too, and the one you pick goes there | works | not built yet |
-| `@` lists the files of the project; `/add-dir` lists folders; `!` runs a shell command | works | not built yet |
-| Enter after a whole file name, such as `@notes.txt`, sends the message | checked | not built yet |
-| Files have short names, and the up arrow knows what you typed before, also when the project folder is a link | checked | not built yet |
-| Paste a picture into the box | works | not built yet |
-| Drop files on the window to give them to Claude | built, not tried | not built yet |
-| Claude's questions are asked in the box, with Claude's own answers. Or say no in your own words | works | not built yet |
-| Plans are shown to read. Accept them, or say what to change | works | not built yet |
-| Messages you send while Claude works wait above the box; the up arrow takes them back | works | not built yet |
-| Esc stops Claude. Esc twice goes back to an earlier message | works | not built yet |
-| The mode, the model and the effort are under the box. Click to change them | works | not built yet |
-| Claude's own screens, such as `/model`, `/resume` and `/usage`, open as Claude draws them, and then you are back | works | not built yet |
-| A pull request that Claude made is a link, as in Claude | checked | not built yet |
-| Claude's recap, after you were away for a while, is a quiet grey text that begins with "Recap" | checked | not built yet |
-| A long conversation opens at its end, and the rest comes when you scroll up | checked | not built yet |
+| What Claude says is text to read, with headings, lists, tables and code. It appears while Claude writes it | works | built, not tried |
+| Each step is one closed line: what Claude ran, read or changed, and how it went. Open it to see everything | works | built, not tried |
+| Uses the whole width of the window | works | built, not tried |
+| Highlight text to copy it, in the conversation and in the terminal | works | built, not tried |
+| A box to type in. Shift+Enter makes a new line, and all other keys go to Claude as before | works | built, not tried |
+| `/` lists all of Claude's commands and your skills, with what they do, also by their other names | works | built, not tried |
+| A `/` in the middle of a message lists them too, and the one you pick goes there | works | built, not tried |
+| `@` lists the files of the project; `/add-dir` lists folders; `!` runs a shell command | works | built, not tried |
+| Enter after a whole file name, such as `@notes.txt`, sends the message | checked | built, not tried |
+| Files have short names, and the up arrow knows what you typed before, also when the project folder is a link | checked | built, not tried |
+| Paste a picture into the box | works | built, not tried |
+| Drop files on the window to give them to Claude | built, not tried | built, not tried |
+| Claude's questions are asked in the box, with Claude's own answers. Or say no in your own words | works | built, not tried |
+| Plans are shown to read. Accept them, or say what to change | works | built, not tried |
+| Messages you send while Claude works wait above the box; the up arrow takes them back | works | built, not tried |
+| Esc stops Claude. Esc twice goes back to an earlier message | works | built, not tried |
+| The mode, the model and the effort are under the box. Click to change them | works | built, not tried |
+| Claude's own screens, such as `/model`, `/resume` and `/usage`, open as Claude draws them, and then you are back | works | built, not tried |
+| A pull request that Claude made is a link, as in Claude | checked | built, not tried |
+| Claude's recap, after you were away for a while, is a quiet grey text that begins with "Recap" | checked | built, not tried |
+| A long conversation opens at its end, and the rest comes when you scroll up | checked | built, not tried |
 
 ## Recite (beside the conversation)
 
@@ -74,16 +74,16 @@ Press Record and say what you think, also when it is a mess. Claude makes a prom
 
 | Feature | Windows | Mac |
 |---|---|---|
-| The Recite button next to +, or Ctrl+Shift+R (Cmd+R on a Mac), opens a panel at the right. Each tab has its own | works | not built yet |
-| Record writes down what you say while you talk. Pauses are fine. Stop, Esc or Shape ends it | checked | not built yet |
-| It listens only while you can see the panel, and stops by itself after three minutes without a word | checked | not built yet |
-| Shape, or Ctrl+Enter, turns what you said into a structure to read and a prompt to edit. It knows the conversation | works | not built yet |
-| None of it gets into the conversation, and the Claude that shapes it cannot do anything, also when you say "delete that file" | works | not built yet |
-| Put in box adds the prompt to what is in the box. It is never sent for you | works | not built yet |
-| Copy takes the prompt as it is now, with your changes | checked | not built yet |
-| Say more and shape again: your own changes in the prompt stay | works | not built yet |
-| Works while Claude is answering. Esc stops the shaping, not Claude | works | not built yet |
-| Your words are still there after you close the panel, after `/clear`, and after a crash | works | not built yet |
+| The Recite button next to +, or Ctrl+Shift+R (Cmd+R on a Mac), opens a panel at the right. Each tab has its own | works | built, not tried |
+| Record writes down what you say while you talk. Pauses are fine. Stop, Esc or Shape ends it | checked | built, not tried |
+| It listens only while you can see the panel, and stops by itself after three minutes without a word | checked | built, not tried |
+| Shape, or Ctrl+Enter, turns what you said into a structure to read and a prompt to edit. It knows the conversation | works | built, not tried |
+| None of it gets into the conversation, and the Claude that shapes it cannot do anything, also when you say "delete that file" | works | built, not tried |
+| Put in box adds the prompt to what is in the box. It is never sent for you | works | built, not tried |
+| Copy takes the prompt as it is now, with your changes | checked | built, not tried |
+| Say more and shape again: your own changes in the prompt stay | works | built, not tried |
+| Works while Claude is answering. Esc stops the shaping, not Claude | works | built, not tried |
+| Your words are still there after you close the panel, after `/clear`, and after a crash | works | built, not tried |
 
 ## Side chat (beside the conversation)
 
@@ -91,14 +91,14 @@ Claude's own `/btw`: ask something on the side, while Claude works or not. It st
 
 | Feature | Windows | Mac |
 |---|---|---|
-| The Side chat button next to Recite, Ctrl+Shift+B (Cmd+B on a Mac), or `/btw` in the box opens it at the right. Each tab has its own | works | not built yet |
-| Claude answers from what it knows of the conversation, and may read files for it. What it read is shown | works | not built yet |
-| While the panel is open, it is one chat: Claude knows what you asked before in it | works | not built yet |
-| The x ends the chat, also in Claude. The next question starts a new one, which knows the conversation but not the questions before | works | not built yet |
-| Works while Claude answers, and does not stop it. Stop still stops Claude | works | not built yet |
-| Copy takes an answer. Use in conversation puts the question and the answer in the box. It is never sent for you | checked | not built yet |
-| Recite and the side chat share the place at the right. With both open, a switch at the top picks one | checked | not built yet |
-| Esc in the panel goes back to the box. It never reaches Claude | checked | not built yet |
+| The Side chat button next to Recite, Ctrl+Shift+B (Cmd+B on a Mac), or `/btw` in the box opens it at the right. Each tab has its own | works | built, not tried |
+| Claude answers from what it knows of the conversation, and may read files for it. What it read is shown | works | built, not tried |
+| While the panel is open, it is one chat: Claude knows what you asked before in it | works | built, not tried |
+| The x ends the chat, also in Claude. The next question starts a new one, which knows the conversation but not the questions before | works | built, not tried |
+| Works while Claude answers, and does not stop it. Stop still stops Claude | works | built, not tried |
+| Copy takes an answer. Use in conversation puts the question and the answer in the box. It is never sent for you | checked | built, not tried |
+| Recite and the side chat share the place at the right. With both open, a switch at the top picks one | checked | built, not tried |
+| Esc in the panel goes back to the box. It never reaches Claude | checked | built, not tried |
 
 ## Session tabs and terminal
 
@@ -119,7 +119,7 @@ Claude's own `/btw`: ask something on the side, while Claude works or not. It st
 | Feature | Windows | Mac |
 |---|---|---|
 | Tick boxes for this session only | works | checked |
-| A project you add begins with the ticks you chose for the last one you added | checked | not built yet |
+| A project you add begins with the ticks you chose for the last one you added | checked | built, not tried |
 | Save Selection restarts the session and keeps the conversation; Undo | works | checked |
 | It waits while Claude works, and asks first if you have unsent text | works | checked |
 | Lists your skills and plugins, and those of the project, however its path was typed | works | checked |
