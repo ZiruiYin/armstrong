@@ -66,7 +66,8 @@ async function gone(): Promise<boolean> {
 
 export async function reading(folder: string, done: (what: string) => void): Promise<void> {
   await store.addProject(`${folder}/talking`, nothing());
-  await until('the reading view with its box', () => on('.reading') && area() && talk().seen.box);
+  // The first start loads PowerShell and Node from the disk, which on a busy computer can take long.
+  await until('the reading view with its box', () => on('.reading') && area() && talk().seen.box, 60_000);
   must(talk().face === 'reading' && on('.start')?.textContent?.includes('Haiku 5.5'), 'A new session should begin with the reading view');
 
   await say('hello there', 'HEARD "hello there"');

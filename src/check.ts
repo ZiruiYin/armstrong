@@ -122,7 +122,8 @@ async function first(folder: string, done: (what: string) => void): Promise<void
 
   if (talkFor(tab()!.id).way !== 'reading') throw new Error('It should begin with the reading view');
   talkFor(tab()!.id).setWay('terminal');
-  await until('a new session in the home folder', () => shows('STAND-IN ready: new') && status() === 'new');
+  // The first start loads PowerShell and Node from the disk, which on a busy computer can take long.
+  await until('a new session in the home folder', () => shows('STAND-IN ready: new') && status() === 'new', 60_000);
   done('opens at the home folder with one session');
 
   await store.addProject(`${folder}/project one`, nothing());
@@ -401,8 +402,9 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   await wait(1500);
   if (line() < 330 || line() > 530) throw new Error(`It should stay in the middle, and is at line ${line()}`);
   findScreen(tab()!.id)!.type('q');
-  await until('the prompt again', () => !shows('LINE 450'));
   const kept = findScreen(tab()!.id)!.term;
+  // It answers late, so the pages may still be there for a while. What is typed meanwhile would go to them.
+  await until('the prompt again', () => kept.buffer.active.type === 'normal');
   await new Promise<void>((r) => kept.write('\r\nkept'.repeat(200) + '\r\n', r));
   await until('a scroll bar for kept text', bar);
   await dragBar(0);

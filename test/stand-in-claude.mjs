@@ -117,7 +117,9 @@ if (resumed) for (const l of fs.readFileSync(file(), 'utf8').split('\n').filter(
 /** Like Claude in full screen: it keeps the text, draws a part of it, and moves when it is asked. */
 function pages(all, slow) {
   let top = Infinity;
+  let left = false; // Keys that came before q may still be waiting for an answer: they get none.
   const draw = (by) => {
+    if (left) return;
     const view = process.stdout.rows - 5;
     top = Math.max(0, Math.min(top + by, all - view));
     const seen = Array.from({ length: view }, (_, i) => (top + i < all ? `LINE ${top + i + 1} of ${all}` : ''));
@@ -127,7 +129,9 @@ function pages(all, slow) {
   };
   const hear = (data) => (slow ? setTimeout(answer, slow, data) : answer(data));
   const answer = (data) => {
+    if (left) return;
     if (data.includes('q')) {
+      left = true;
       process.stdin.off('data', hear);
       process.stdout.off('resize', again);
       process.stdout.write('\x1b[?1006l\x1b[?1003l\x1b[?1049l');

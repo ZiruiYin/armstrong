@@ -1,5 +1,6 @@
 import { project, tab, wait } from './check';
 import * as engine from './engine';
+import { earsNow } from './hear';
 import { findRecite } from './recite';
 import * as store from './store';
 import { findTalk, type Talk } from './talk';
@@ -33,7 +34,14 @@ function fill(el: HTMLTextAreaElement, text: string): void {
 const hit = (el: Element, key: string, more: KeyboardEventInit = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }));
 const main = engine.isMac ? { metaKey: true } : { ctrlKey: true };
 
-export async function reciting(done: (what: string) => void, { area, talk, write, say, until, must, idle }: Ways): Promise<void> {
+export async function reciting(done: (what: string) => void, ways: Ways): Promise<void> {
+  const { area, talk, write, say, must, idle } = ways;
+  // When something does not come, also say what the panel and the Claudes that listen show.
+  const until = (what: string, fn: () => unknown, ms?: number) => ways.until(what, fn, ms).catch((e: unknown) => {
+    const recite = findRecite(tab()!.id);
+    const panel = { hearing: recite?.hearing ?? null, why: recite?.why ?? null, word: word() };
+    throw new Error(`${e instanceof Error ? e.message : String(e)}\nThe panel: ${JSON.stringify(panel)}\n${earsNow().join('\n') || 'No Claude listens.'}`);
+  });
   const shape = async (text: string) => {
     fill(said(), text);
     await wait(30);

@@ -24,6 +24,13 @@ export interface Heard {
   again?: boolean;
 }
 
+/** Every Claude that listens, or gets ready to. */
+const ears = new Set<Ear>();
+/** What the last few showed when they were closed. */
+const before: string[] = [];
+/** What each of them shows, for the automatic check when it fails. */
+export const earsNow = (): string[] => [...before.map((seen) => `closed: ${seen}`), ...[...ears].map((ear) => ear.seen())];
+
 /** One Claude that listens once. It is ready a second after it was made. */
 export class Ear {
   private readonly id = `hear-${uid()}`;
@@ -32,9 +39,18 @@ export class Ear {
   private opening: Promise<unknown> = Promise.resolve();
   private done = false;
   private closed = false;
+  /** How far it got, for `seen`. */
+  private stage = 'opening';
 
   constructor(cwd: string) {
-    this.ready = this.start(cwd).catch(() => false);
+    ears.add(this);
+    this.ready = this.start(cwd).catch((e: unknown) => ((this.stage = `failed to open: ${String(e)}`), false));
+  }
+
+  seen(): string {
+    const b = this.term.buffer.active;
+    const rows = Array.from({ length: b.length }, (_, y) => b.getLine(y)?.translateToString(true) ?? '').filter((r) => r.trim());
+    return `${this.id}, ${this.stage}${this.done ? ', done' : ''}:\n${rows.slice(-8).join('\n')}`;
   }
 
   private async start(cwd: string): Promise<boolean> {
@@ -56,7 +72,9 @@ export class Ear {
     }, () => undefined);
     this.opening = open.catch(() => undefined);
     run = await open;
-    for (const end = Date.now() + 20_000; Date.now() < end && !this.done; await wait(50)) if (hearsIn(term).box) return true;
+    this.stage = 'open';
+    for (const end = Date.now() + 20_000; Date.now() < end && !this.done; await wait(50)) if (hearsIn(term).box) return ((this.stage = 'ready'), true);
+    this.stage = 'no box after 20 s';
     return false;
   }
 
@@ -118,6 +136,9 @@ export class Ear {
   close(): void {
     if (this.closed) return;
     this.done = this.closed = true;
+    ears.delete(this);
+    before.push(this.seen());
+    before.splice(0, before.length - 3);
     // Closed while it was opening, it would stay: so first let it open.
     void this.opening.then(() => engine.tabClose(this.id)).catch(() => undefined);
     this.term.dispose();
