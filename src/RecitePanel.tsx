@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { isMac } from './engine';
 import { copyText, Prose } from './Prose';
 import { useRecite, type Recite } from './recite';
+import { useSide } from './side';
+import { PanelSwitch } from './SidePanel';
 import { ask } from './store';
 import type { Talk } from './talk';
 import { flash, Icon } from './ui';
@@ -9,6 +11,7 @@ import { flash, Icon } from './ui';
 /** The panel beside the conversation: what you say, and below it what Claude makes of it. */
 export function RecitePanel({ recite, talk, home, onShape }: { recite: Recite; talk: Talk; home: string; onShape: () => void }) {
   useRecite(recite);
+  useSide(talk.side);
   const el = useRef<HTMLTextAreaElement>(null);
   const { said, structure, prompt } = recite.now;
   const { busy, why, next, hearing } = recite;
@@ -72,7 +75,7 @@ export function RecitePanel({ recite, talk, home, onShape }: { recite: Recite; t
   return (
     <aside className="recite" aria-label="Recite" onKeyDown={onKey} onFocus={() => { recite.here = true; }}>
       <header>
-        <h2>Recite</h2>
+        {talk.side.open ? <PanelSwitch talk={talk} recite={recite} on="recite" /> : <h2>Recite</h2>}
         <button className="icon-btn" aria-label="Close Recite" title="Close (Esc). Your words stay" onClick={hide}><Icon name="close" size={14} /></button>
       </header>
       <label htmlFor="recite-said">What you say</label>
@@ -111,7 +114,7 @@ export function RecitePanel({ recite, talk, home, onShape }: { recite: Recite; t
   );
 }
 
-function Seconds({ since }: { since: number }) {
+export function Seconds({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 500);

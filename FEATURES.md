@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.6.0.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
+**Version 0.7.0.** Works on Windows. On a Mac, 0.3.0 was built and passed the automatic check; 0.4.0 and later have not
 been built there yet. Nobody has used it on a Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -52,6 +52,7 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 | Highlight text to copy it, in the conversation and in the terminal | works | not built yet |
 | A box to type in. Shift+Enter makes a new line, and all other keys go to Claude as before | works | not built yet |
 | `/` lists all of Claude's commands and your skills, with what they do, also by their other names | works | not built yet |
+| A `/` in the middle of a message lists them too, and the one you pick goes there | works | not built yet |
 | `@` lists the files of the project; `/add-dir` lists folders; `!` runs a shell command | works | not built yet |
 | Enter after a whole file name, such as `@notes.txt`, sends the message | checked | not built yet |
 | Files have short names, and the up arrow knows what you typed before, also when the project folder is a link | checked | not built yet |
@@ -83,6 +84,21 @@ Press Record and say what you think, also when it is a mess. Claude makes a prom
 | Say more and shape again: your own changes in the prompt stay | works | not built yet |
 | Works while Claude is answering. Esc stops the shaping, not Claude | works | not built yet |
 | Your words are still there after you close the panel, after `/clear`, and after a crash | works | not built yet |
+
+## Side chat (beside the conversation)
+
+Claude's own `/btw`: ask something on the side, while Claude works or not. It stays out of the conversation.
+
+| Feature | Windows | Mac |
+|---|---|---|
+| The Side chat button next to Recite, Ctrl+Shift+B (Cmd+B on a Mac), or `/btw` in the box opens it at the right. Each tab has its own | works | not built yet |
+| Claude answers from what it knows of the conversation, and may read files for it. What it read is shown | works | not built yet |
+| While the panel is open, it is one chat: Claude knows what you asked before in it | works | not built yet |
+| The x ends the chat, also in Claude. The next question starts a new one, which knows the conversation but not the questions before | works | not built yet |
+| Works while Claude answers, and does not stop it. Stop still stops Claude | works | not built yet |
+| Copy takes an answer. Use in conversation puts the question and the answer in the box. It is never sent for you | checked | not built yet |
+| Recite and the side chat share the place at the right. With both open, a switch at the top picks one | checked | not built yet |
+| Esc in the panel goes back to the box. It never reaches Claude | checked | not built yet |
 
 ## Session tabs and terminal
 
@@ -138,12 +154,19 @@ Press Record and say what you think, also when it is a mess. Claude makes a prom
   logged in with a claude.ai account. It writes English, or the language that you set in Claude. Claude has no Chinese for this.
 - Each time you press Shape, Claude reads the conversation once more. That counts towards your Claude limits.
 - Recite keeps your words for the 20 sessions you used it in last.
+- Claude does not save side chats. After Claude starts again, the panel says that the next question begins a new one.
+- Claude's own Ctrl+X F, which turns a side chat into a helper, is not in the panel yet. It still works in the terminal.
 - A tick can leave an MCP server out of a session, but cannot bring back one you switched off with `/mcp`.
   Servers that come with a plugin go on and off with it. Connectors from claude.ai are not listed.
 - A global skills folder chosen in Settings works in Armstrong only, not in a Claude started elsewhere.
   It comes on top of Claude's own folder, which Claude always uses. It cannot be on the network (Windows).
 
 ## Changes
+
+- **0.7.0** (2026-12-20): **Side chat**, Claude's own `/btw` in a panel beside the conversation. Ask while Claude works or
+  not; Claude knows the conversation and what you asked before in the panel, and the answers stay out of the conversation.
+  Closing the panel ends the chat. Open it with the Side chat button, Ctrl+Shift+B (Cmd+B), or `/btw` in the box.
+  Fixed: a `/` in the middle of a message showed no list of commands.
 
 - **0.6.0** (2026-12-19): **Recite**, a panel beside the conversation to think out loud in. Press Record and talk: your
   words appear while you speak. Then press Shape. A second Claude, out of sight, knows the conversation and turns your

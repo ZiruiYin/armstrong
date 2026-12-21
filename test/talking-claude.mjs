@@ -1,12 +1,14 @@
 // The stand-in again, now with a screen like Claude's own: a box to type in, a list of commands, questions
 // and screens of its own. It also writes the same files and reports at the same web addresses.
-// What it does with a message: "run", "edit", "ask", "plan", "long", "request", "recap", "many", "markdown" and "crash" begin with that word. The rest it answers.
+// What it does with a message: "run", "edit", "ask", "plan", "long", "longer", "request", "recap", "many", "markdown" and "crash" begin with that word. The rest it answers.
+// It has a side chat too (/btw), with Claude's keys: Ctrl+X Tab to go in and out, Ctrl+X X to close, Esc to hide.
+// As in full screen, the first one is a column at the right. The next one is a frame above its box, and so on.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 
 const COMMANDS = [
-  ['add-dir', 'Add a working directory', '<path>'], ['clear', 'Start a new session with empty context', '', 'reset', 'new'], ['compact', 'Free up context'],
+  ['add-dir', 'Add a working directory', '<path>'], ['btw', 'Ask a quick side question', '<question>'], ['clear', 'Start a new session with empty context', '', 'reset', 'new'], ['compact', 'Free up context'],
   ['context', 'Show what fills the context'], ['cloud', 'Work in the cloud'], ['effort', 'Set how long Claude thinks'], ['exit', 'Leave'],
   ['model', 'Set the model', '<model>'], ['release-kit:ship', '(release-kit) Ship it, at no cost to you'], ['usage', 'Show what you used', '', 'cost'], ['write-tests', 'Writes tests.'],
 ];
@@ -38,6 +40,10 @@ export function talk({ session, newSession, file, report, leave, settings, earli
   let stopped = false;
   let begun = false;
   let last = null;
+  /** The side chat: its threads, the one shown, and if the cursor is there. */
+  let side = null; // { threads: [{ title, log, asked }], at, focused, hidden, answering, input, column }
+  let sides = 0;
+  let chord = false;
 
   const note = (line, chain = true) => {
     const uuid = crypto.randomUUID();
@@ -70,16 +76,117 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     else if (dialog) rows.push('─'.repeat(wide - 1), ...dialog.head, ...dialog.choices.map((c, i) => ` ${i ? ' ' : '❯'} ${i + 1}. ${c}`), '', ' Esc to cancel · Tab to amend');
     else {
       if (doing) rows.push(`✻ ${doing}… (1s · ↓ 12 tokens)`, '');
+      if (side && !side.hidden && !side.column) rows.push(...sideRows(wide - 1), '');
       if (showsList()) {
         const all = fits();
         const from = Math.max(0, Math.min(menu - 2, all.length - 5));
         rows.push(...all.slice(from, from + 5).map(([n, about], i) => `  ${from + i === menu ? '❯' : ' '} /${n.padEnd(30)} ${about}`));
       }
       const typed = input.split('\n').flatMap((l) => { const cut = []; for (let i = 0; i === 0 || i < l.length; i += wide - 3) cut.push(l.slice(i, i + wide - 3)); return cut; });
+      boxAt = rows.length;
       rows.push('─'.repeat(wide - 1), ...(input ? typed.map((l, i) => `${i ? ' ' : '❯'} ${l}`) : ['❯ \x1b[2mTry "fix the tests"\x1b[22m']), '─'.repeat(wide - 1));
-      rows.push(`  ${MODES[mode]} on${doing ? ' · esc to interrupt' : ' · ? for shortcuts'}`);
+      // As in Claude: the cursor is in the side chat, so Esc does not stop the work.
+      rows.push(`  ${MODES[mode]} on${doing && !side?.focused ? ' · esc to interrupt' : doing ? '' : ' · ? for shortcuts'}`);
     }
-    out.write(`\x1b[?2026h\x1b[?25l${rows.slice(-high + 1).map((r, i) => `\x1b[${i + 1};1H\x1b[2K${r}`).join('')}\x1b[J\x1b[?2026l`);
+    let shown = rows.slice(-high + 1);
+    // Beside the conversation, from the top down to its box.
+    const top = boxAt - (rows.length - shown.length);
+    if (side?.column && !side.hidden && !own && !dialog && top > 4) {
+      const left = Math.floor(wide * 0.55);
+      const pane = columnRows(top, wide - left - 2);
+      shown = shown.map((r, i) => (i < top ? `${r.slice(0, left - 1).padEnd(left)}│${pane[i]}` : r));
+    }
+    boxAt = -1;
+    out.write(`\x1b[?2026h\x1b[?25l${shown.map((r, i) => `\x1b[${i + 1};1H\x1b[2K${r}`).join('')}\x1b[J\x1b[?2026l`);
+  }
+
+  let boxAt = -1;
+  function columnRows(high, wide) {
+    const thread = side.threads[side.at];
+    const head = [`${side.threads.length > 1 ? ` ${side.threads.map((t) => t.title).join('   ')}` : ''}`.slice(0, wide - 3).padEnd(wide - 2) + '✕', ...thread.log.map((l) => ` ${l}`), ...(side.answering ? [' * Answering…'] : [])];
+    const foot = ['─'.repeat(wide), ` ❯ ${side.input || 'Ask a side question ⏎'}`, '─'.repeat(wide), `   ${sideHint()}`, ''];
+    const all = head.length + foot.length > high ? [...head.slice(0, high - foot.length), ...foot] : [...head, ...Array(high - head.length - foot.length).fill(''), ...foot];
+    return all.map((r) => r.slice(0, wide).padEnd(wide));
+  }
+  const sideHint = () => (!side.focused ? 'ctrl+x tab to type here · /btw to hide' : side.answering ? 'esc to stop · ctrl+x x to close' : 'esc to go back · ctrl+x c/f/s to copy/fork/send');
+
+  function sideRows(wide) {
+    const row = (t) => `│ ${t.slice(0, wide - 4).padEnd(wide - 4)} │`;
+    const thread = side.threads[side.at];
+    return [
+      `╭${'─'.repeat(wide - 4)}✕─╮`,
+      ...(side.threads.length > 1 ? [row(side.threads.map((t) => t.title).join('   '))] : []),
+      ...thread.log.map(row),
+      ...(side.answering ? [row('* Answering…')] : []),
+      row('─'.repeat(wide - 6)),
+      row(`❯ ${side.input || 'Ask a side question ⏎'}`),
+      row(`  ${sideHint()}`),
+      `╰${'─'.repeat(wide - 2)}╯`,
+    ];
+  }
+
+  /** A side question: it knows the conversation, and what was asked before in the same thread. */
+  async function sideAnswer(thread, question) {
+    side.answering = true;
+    thread.log.push(`❯ ${question}`);
+    draw();
+    const agent = `side${crypto.randomUUID().slice(0, 8)}`;
+    // Claude names a new thread with a helper of its own. That one says nothing.
+    if (!thread.asked.length) await tell('SubagentStop', { agent_id: `name${agent}`, agent_type: '' });
+    await wait(300);
+    if (/notes/.test(question)) {
+      const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+      await tell('PreToolUse', { agent_id: agent, tool_name: 'Read', tool_input: { file_path: file1 }, tool_use_id: id });
+      await wait(400);
+      await tell('PostToolUse', { agent_id: agent, tool_name: 'Read', tool_input: { file_path: file1 }, tool_response: { type: 'text', file: { filePath: file1, content: 'kept\nold words\n', numLines: 2, startLine: 1, totalLines: 2 } }, tool_use_id: id });
+    }
+    await wait(/slowly/.test(question) ? 2500 : 300);
+    const text = `SIDE ${JSON.stringify(question)} knows ${JSON.stringify(thread.asked)} and **${log.filter((l) => l.startsWith('> ')).length} messages**`;
+    thread.asked.push(question);
+    if (!side?.threads.includes(thread)) return;
+    side.answering = false;
+    thread.log.push(`● ${text.replaceAll('**', '')}`);
+    draw();
+    await tell('SubagentStop', { agent_id: agent, agent_type: '', last_assistant_message: text });
+  }
+
+  function btw(question) {
+    if (!question) {
+      if (side) side.hidden = !side.hidden;
+      side && (side.focused = !side.hidden);
+      return draw();
+    }
+    side ??= { threads: [], at: 0, focused: true, hidden: false, answering: false, input: '', column: sides++ % 2 === 0 };
+    const thread = { title: question.split(' ').slice(0, 3).join(' '), log: [], asked: [] };
+    side.threads.push(thread);
+    Object.assign(side, { at: side.threads.length - 1, focused: true, hidden: false, input: '' });
+    void sideAnswer(thread, question);
+  }
+
+  /** Keys while the cursor is in the side chat. */
+  function sideKey(k) {
+    if (k === '\x1b') {
+      if (side.answering) side.answering = false;
+      else Object.assign(side, { hidden: true, focused: false });
+    } else if (k === '\r') {
+      const q = side.input.trim();
+      side.input = '';
+      if (q && !side.answering) void sideAnswer(side.threads[side.at], q);
+    } else if (k === '\x7f') side.input = side.input.slice(0, -1);
+    else if (k >= ' ') side.input += k;
+    draw();
+  }
+
+  /** Ctrl+X and the next key. */
+  function sideChord(k) {
+    if (!side || side.hidden) return;
+    if (k === '\t') side.focused = !side.focused;
+    else if (k === 'x' && side.focused) {
+      side.threads.splice(side.at, 1);
+      if (!side.threads.length) side = null;
+      else Object.assign(side, { at: side.threads.length - 1, focused: false, answering: false });
+    }
+    draw();
   }
 
   /* ---------- What it does ---------- */
@@ -152,9 +259,9 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     } else if (word === 'plan') {
       const plan = '# The plan\n\n1. First\n2. Then\n';
       if (await step('ExitPlanMode', { plan }, [[' Ready to code?', '', ' Here is Claude\'s plan:', '', ' Would you like to proceed?'], ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change']], () => ['User has approved your plan.', { plan, isAgent: false }])) await say('I will begin.');
-    } else if (word === 'long') {
+    } else if (word === 'long' || word === 'longer') {
       await wait(60);
-      for (let i = 0; i < 50 && !stopped; i++) await wait(100);
+      for (let i = 0; i < (word === 'long' ? 50 : 300) && !stopped; i++) await wait(100);
     } else if (word === 'request') {
       // Claude writes this down again and again.
       for (let i = 0; i < 2; i++) note({ type: 'pr-link', prNumber: 12, prUrl: 'https://github.com/a/b/pull/12', prRepository: 'a/b' }, false);
@@ -222,6 +329,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     if (!text) return draw();
     const [, name, args = ''] = /^\/(\S+) ?(.*)$/s.exec(text) ?? [];
     if (name === 'exit') return leave();
+    if (name === 'btw') return btw(args.trim());
     if (name === 'clear') {
       newSession();
       last = null;
@@ -243,6 +351,12 @@ export function talk({ session, newSession, file, report, leave, settings, earli
   /* ---------- Its keys ---------- */
 
   function key(k) {
+    if (chord) {
+      chord = false;
+      return sideChord(k);
+    }
+    if (k === '\x18') return void (chord = true);
+    if (side?.focused && !own && !dialog) return sideKey(k);
     if (own) {
       if (k === '\x1b') { own = null; command('model', '', 'Kept model as `Haiku 5.5`'); }
     } else if (dialog) {

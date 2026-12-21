@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { look, NOTHING, type Look } from './claude';
 import * as engine from './engine';
 import { findRecite } from './recite';
+import { Side, type SideNews } from './side';
 import { findScreen, type Screen } from './terminals';
 
 /* The conversation of one tab, as it is shown to be read, and what you send to it. Three things are put
@@ -46,6 +47,7 @@ export type News = { session?: string; effort?: string | null; model?: string | 
   | { what: 'ask'; ask: number; step: Step; questions?: Choosing[] | null; helper?: string | null }
   | { what: 'asked'; ask: number }
   | { what: 'stop' | 'end' }
+  | SideNews
 );
 
 /* ---------- What is on the screen ---------- */
@@ -153,12 +155,14 @@ export class Talk {
   shown = false;
   /** Puts the cursor in the box. Set while the box is there. */
   focusBox: (() => void) | null = null;
+  /** Claude's side chat (/btw), in the panel beside this. */
+  readonly side: Side = new Side(this);
 
   constructor(readonly tabId: string) {
     this.way = localStorage.getItem('way') === 'terminal' ? 'terminal' : 'reading';
   }
 
-  private get screen(): Screen | undefined { return findScreen(this.tabId); }
+  get screen(): Screen | undefined { return findScreen(this.tabId); }
 
   readonly subscribe = (fn: () => void) => (this.listeners.add(fn), () => void this.listeners.delete(fn));
   readonly subscribeDraft = (fn: () => void) => (this.draftListeners.add(fn), () => void this.draftListeners.delete(fn));
@@ -438,6 +442,7 @@ export class Talk {
         break;
       case 'asked': this.asks = this.asks.filter((a) => a.id !== news.ask); break;
       case 'end': this.ended = heard; break;
+      case 'side': case 'side-step': return this.side.hear(news);
     }
     this.changed();
     this.poke();
@@ -582,6 +587,7 @@ export class Talk {
     this.ended = 0;
     this.noticed = '';
     this.items = this.items.filter((i) => !i.heard);
+    this.side.restarted();
     this.changed();
   }
 
@@ -634,8 +640,16 @@ export class Talk {
 
   /** A key for Claude itself, as if you pressed it in its terminal. It never comes in the middle of a message. */
   key(data: string): void {
-    if (this.sending) void this.until(() => !this.sending, 15_000).then(() => this.screen?.type(data));
-    else this.screen?.type(data);
+    const screen = this.screen;
+    // In Claude's side chat, Esc would only hide that.
+    if (this.sending || (screen && look(screen.term).side?.focused)) {
+      void this.until(() => !this.sending, 15_000).then(async () => {
+        if (this.sending) return;
+        this.sending = true;
+        await this.toMain().finally(() => { this.sending = false; });
+        this.screen?.type(data);
+      });
+    } else screen?.type(data);
   }
 
   /** Sends a message, or a command, and shows it at once. Says whether it could. */
@@ -648,6 +662,7 @@ export class Talk {
     try {
       // Claude may still be starting.
       if (!(await this.until(() => look(screen.term).box, 15_000))) return false;
+      if (!(await this.toMain())) return false;
       const command = text.trim();
       const said: Said[] = [...(command ? [{ as: 'text' as const, text: command }] : []), ...chips.filter((c) => c.text).map((c) => ({ as: 'pasted' as const, text: c.text! }))];
       if (shell) this.items = [...this.items, { kind: 'shell', text: command, key: ++this.keys, heard: Date.now() }];
@@ -678,6 +693,7 @@ export class Talk {
 
   /** Types it into Claude's own box, which is emptied first. */
   private async typeIn(screen: Screen, text: string, chips: Chip[], shell: boolean): Promise<void> {
+    await this.toMain();
     if (look(screen.term).typed) await this.emptyBox();
     if (shell) {
       await screen.write('!');
@@ -741,6 +757,102 @@ export class Talk {
     if (items.length === this.items.length && waiting.length === this.waiting.length) return;
     Object.assign(this, { items, waiting });
     this.changed();
+  }
+
+  /* ---------- Claude's side chat ---------- */
+
+  /** Ctrl+X and one more key, as you press them. */
+  private async chord(screen: Screen, key: string): Promise<void> {
+    await screen.write('\x18');
+    await wait(60);
+    await screen.write(key);
+  }
+
+  /** The cursor goes into Claude's side chat, or out of it to its box. The same keys do both. */
+  private async sideFocus(screen: Screen, there: boolean): Promise<boolean> {
+    const is = () => (look(screen.term).side?.focused ?? false) === there;
+    for (let tries = 0; tries < 2 && !is(); tries++) {
+      await this.chord(screen, '\t');
+      await this.until(is, 3000);
+    }
+    return is();
+  }
+
+  /** What you type for the conversation goes into Claude's box, and not into its side chat. */
+  private async toMain(): Promise<boolean> {
+    const screen = this.screen;
+    return !screen || this.sideFocus(screen, false);
+  }
+
+  /** Words for Claude's side chat, on one line: Enter would ask at once. */
+  private async typeSide(screen: Screen, text: string): Promise<void> {
+    const line = text.replace(/\s*\n\s*/g, ' ');
+    for (let at = 0; at < line.length; at += 900) {
+      await screen.write(line.slice(at, at + 900));
+      await wait(12);
+    }
+    await this.until(() => Date.now() - this.lastWrite > 100, 3000);
+    await wait(40);
+  }
+
+  /** Closes all of Claude's side chats that it shows. With more than one, the cursor goes back to its box after each. */
+  private async sideEnd(screen: Screen): Promise<boolean> {
+    for (let tries = 0; tries < 6 && look(screen.term).side; tries++) {
+      if (!(await this.sideFocus(screen, true))) break;
+      await this.chord(screen, 'x');
+      await this.until(() => !look(screen.term).side?.focused, 3000);
+    }
+    return !look(screen.term).side;
+  }
+
+  /**
+   * Asks in Claude's side chat: in a new one, or in the one it shows. Says what went wrong, and if a new one
+   * began. After that the cursor is in Claude's box again, so that nothing else goes there by mistake.
+   */
+  async sideAsk(question: string, fresh: boolean): Promise<{ why: string | null; began: boolean }> {
+    const screen = this.screen;
+    if (!screen) return { why: 'Claude is not running in this tab.', began: false };
+    if (!(await this.until(() => !this.sending, 15_000))) return { why: 'A message is still on its way to Claude. Ask again in a moment.', began: false };
+    this.sending = true;
+    try {
+      if (!(await this.until(() => look(screen.term).box, 15_000))) return { why: 'Claude shows a question or a screen of its own. When that is done, ask again.', began: false };
+      // An old one, also one that was opened in the terminal, knows other things.
+      if (fresh && !(await this.sideEnd(screen))) return { why: 'Claude’s side chat in the terminal did not close.', began: false };
+      const began = !look(screen.term).side;
+      if (began) {
+        if (look(screen.term).typed) await this.emptyBox();
+        await this.typeSide(screen, `/btw ${question}`);
+        await screen.write('\r');
+        // Enter may only have closed Claude's list of commands.
+        if (!(await this.until(() => !!look(screen.term).side, 3000)) && look(screen.term).typed.startsWith('/btw')) await screen.write('\r');
+        if (!(await this.until(() => !!look(screen.term).side, 8000))) return { why: 'Claude did not open its side chat.', began };
+      } else {
+        if (!(await this.sideFocus(screen, true))) return { why: 'The cursor did not go into Claude’s side chat.', began };
+        await this.typeSide(screen, question);
+        const sent = Date.now();
+        await screen.write('\r');
+        await this.until(() => this.lastWrite > sent, 4000);
+      }
+      await this.sideFocus(screen, false);
+      return { why: null, began };
+    } finally {
+      this.sending = false;
+      this.calm = Date.now() + 500;
+    }
+  }
+
+  /** Ends Claude's side chat. */
+  async sideClose(): Promise<void> {
+    const screen = this.screen;
+    if (!screen || !(await this.until(() => !this.sending, 15_000))) return;
+    this.sending = true;
+    try {
+      await this.sideEnd(screen);
+      await this.sideFocus(screen, false);
+    } finally {
+      this.sending = false;
+      this.calm = Date.now() + 500;
+    }
   }
 
   private async until(ok: () => boolean, ms: number): Promise<boolean> {
@@ -807,6 +919,7 @@ export class Talk {
   }
 
   dispose(): void {
+    this.side.dispose();
     for (const t of this.timers) clearTimeout(t);
     clearTimeout(this.soon);
     clearTimeout(this.tidying);
@@ -830,7 +943,9 @@ export const findTalk = (tabId: string | null | undefined): Talk | undefined => 
 export function focusTab(tabId: string | null | undefined): void {
   const talk = findTalk(tabId);
   const recite = findRecite(tabId);
-  if (recite?.here && recite.focus) recite.focus();
+  const side = talk?.side;
+  if (side?.open && side.here && side.focus) side.focus();
+  else if (recite?.here && recite.focus) recite.focus();
   else if (talk?.focusBox) talk.focusBox();
   else findScreen(tabId)?.term.focus();
 }

@@ -112,8 +112,10 @@ const within = (path: string, ...homes: string[]): string => {
 };
 /** Where each project really is, when it was opened by a link. */
 const realOf = new Map<string, string>();
+/** The same, once it is known. */
+export const realHome = (home: string): string => realOf.get(home) ?? home;
 
-const StepRow = memo(function StepRow({ item, working, home, real, source }: { item: Did; working: boolean; home: string; real: string; source: string }) {
+export const StepRow = memo(function StepRow({ item, working, home, real, source }: { item: Did; working: boolean; home: string; real: string; source: string }) {
   const [open, setOpen] = useState(false);
   const { act, tool, done } = item;
   const [did, doing, wanted, icon, tried] = ACTS[act] ?? ACTS.other!;

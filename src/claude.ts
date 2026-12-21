@@ -32,9 +32,11 @@ export interface Look {
   empty: boolean;
   model: string | null;
   effort: string | null;
+  /** Claude's side chat (/btw), drawn above its box. `focused`: what you type goes there, and not in the box. */
+  side: { focused: boolean; answering: boolean } | null;
 }
 
-export const NOTHING: Look = { box: false, typed: '', suggests: '', working: null, mode: '', notes: [], ask: null, empty: true, model: null, effort: null };
+export const NOTHING: Look = { box: false, typed: '', suggests: '', working: null, mode: '', notes: [], ask: null, empty: true, model: null, effort: null, side: null };
 
 const LINE = /^\s*[─▔━]{10}/;
 const PROMPT = /^[❯>!](?:[\s\u00a0]|$)/;
@@ -55,6 +57,52 @@ export function boxIn(rows: string[]): { top: number; end: number } | null {
   }
   return null;
 }
+
+/** Claude's side chat (/btw). `col`: the column of its left edge, when it stands beside the conversation. */
+interface SideAt { top: number; bottom: number; col: number | null; focused: boolean; answering: boolean }
+
+/** Its last line says how to get there, unless the cursor is there already. */
+const sideState = (inside: string[]) => ({
+  focused: !inside.some((t) => /ctrl\+x tab/.test(t)),
+  answering: inside.some((t) => /^\s*\S Answering…/.test(t)),
+});
+
+/** In full screen, with room: a column at the right, from the top down to Claude's box, with lines across it. */
+function columnIn(term: Terminal, rows: string[]): SideAt | null {
+  const buffer = term.buffer.active;
+  const line = (i: number) => buffer.getLine(buffer.baseY + i);
+  for (let r = rows.length - 1; r >= 0; r--) {
+    if (!/│─{10}/.test(rows[r]!)) continue;
+    const cells = line(r);
+    let col = -1;
+    // Its place in cells, and not in letters: some letters take two.
+    for (let c = 1; cells && c < term.cols - 10 && col < 0; c++) if (cells.getCell(c)?.getChars() === '│' && cells.getCell(c + 1)?.getChars() === '─') col = c;
+    if (col < 0) continue;
+    const edge = (i: number) => line(i)?.getCell(col)?.getChars() === '│';
+    let top = r;
+    while (top > 0 && edge(top - 1)) top--;
+    let bottom = r;
+    while (bottom < rows.length - 1 && edge(bottom + 1)) bottom++;
+    const inside = Array.from({ length: bottom - top + 1 }, (_, i) => line(top + i)?.translateToString(true, col + 1) ?? '');
+    if (inside.some((t) => /ctrl\+x|esc to /.test(t))) return { top, bottom, col, ...sideState(inside) };
+  }
+  return null;
+}
+
+/** Otherwise: a frame right above Claude's box, with a cross in its top corner. */
+function frameIn(rows: string[], box: number): SideAt | null {
+  let end = box - 1;
+  while (end > 0 && !rows[end]!.trim()) end--;
+  if (!/^╰─/.test(rows[end] ?? '')) return null;
+  let start = end - 1;
+  while (start >= 0 && rows[start]!.startsWith('│')) start--;
+  // Its top may be above the screen, on a short one.
+  if (start >= 0 && !/^╭─.*✕─╮/.test(rows[start]!)) return null;
+  return { top: Math.max(start, 0), bottom: end, col: null, ...sideState(rows.slice(start + 1, end).map((r) => r.slice(1))) };
+}
+
+export const sideIn = (term: Terminal, rows: string[], box: number | undefined): SideAt | null =>
+  columnIn(term, rows) ?? (box === undefined ? null : frameIn(rows, box));
 
 export function dialogIn(rows: string[], box: boolean): Dialog | null {
   let first = -1;
@@ -148,9 +196,13 @@ export function hearsIn(term: Terminal): { box: boolean; state: 'on' | 'last' | 
 
 export function look(term: Terminal): Look {
   const buffer = term.buffer.active;
-  const rows = rowsOf(term);
+  let rows = rowsOf(term);
   if (!rows.some((r) => r.trim())) return NOTHING;
   const box = boxIn(rows);
+  const side = sideIn(term, rows, box?.top);
+  // Beside Claude's side chat, the conversation is only what is left of it.
+  const col = side?.col;
+  if (side && col != null) rows = rows.map((r, i) => (i < side.top || i > side.bottom ? r : buffer.getLine(buffer.baseY + i)?.translateToString(true, 0, col) ?? r));
   const seen: Look = { ...NOTHING, empty: false, ask: dialogIn(box ? rows.slice(0, box.top) : rows, !!box) };
   const header = rows.findIndex((r) => r.includes('Claude Code v'));
   seen.model = /[\s█▀▘▝]{2}([A-Z][a-z]+ \d[\d.]*)/.exec(rows[header + 1] ?? '')?.[1] ?? null;
@@ -161,7 +213,10 @@ export function look(term: Terminal): Look {
   seen.typed = typedIn(term, box.top + 1, box.end);
   const grey = seen.typed ? '' : letters(buffer.getLine(buffer.baseY + box.top + 1), term.cols, 'grey').trim();
   seen.suggests = /^(Try "|Press up )|…$/.test(grey) || box.end > box.top + 2 ? '' : grey;
-  seen.working = workingIn(rows.slice(Math.max(0, box.top - 16), box.top)) ?? (/to interrupt/.test(below) ? '' : null);
+  seen.side = side && { focused: side.focused, answering: side.answering };
+  // Its line about the work stands above a side chat that is a frame.
+  const top = side && side.col === null ? side.top : box.top;
+  seen.working = workingIn(rows.slice(Math.max(0, top - 16), top)) ?? (/to interrupt/.test(below) ? '' : null);
   seen.mode = /(?:⏸|⏵+)\s*(.+?) on\b/.exec(below)?.[1] ?? '';
   seen.effort = /(\w+) · \/effort/.exec(above)?.[1] ?? null;
   // Claude's own notes stand at the right above its box, and after the mode below it.

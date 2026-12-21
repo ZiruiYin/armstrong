@@ -747,24 +747,33 @@ pub fn heard(event: &Value) -> Option<Value> {
     let name = str_of(event, "hook_event_name");
     let helper = event["agent_id"].is_string();
     let (tool, input, id) = (str_of(event, "tool_name"), &event["tool_input"], str_of(event, "tool_use_id"));
-    // What a helper does is its own business. But it may need your answer.
-    if helper && name != "PermissionRequest" {
-        return None;
-    }
+    // What a helper does is its own business. But it may need your answer. And Claude's side chat (/btw) is a
+    // helper of no kind: what it does and says goes to the panel beside the conversation.
+    let side = helper && str_of(event, "agent_type").is_empty();
     let what = match name {
+        // Claude makes a few more such helpers for itself, for example to name a side chat. They say nothing here.
+        "SubagentStop" if side && !str_of(event, "last_assistant_message").is_empty() => {
+            json!({ "what": "side", "agent": event["agent_id"], "text": event["last_assistant_message"] })
+        }
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" if side || !helper => {
+            let piece = match name {
+                "PreToolUse" => step(id, tool, input),
+                "PostToolUse" => {
+                    // A picture only has a place once it is in the file.
+                    let content = if event["tool_response"].is_array() { &event["tool_response"] } else { &Value::Null };
+                    done(id, &event["tool_response"], content, false, vec![])
+                }
+                _ => done(id, &Value::Null, &event["error"], true, vec![]),
+            };
+            if side { json!({ "what": "side-step", "agent": event["agent_id"], "piece": piece }) } else { json!({ "what": "piece", "piece": piece }) }
+        }
+        _ if helper && name != "PermissionRequest" => return None,
         "MessageDisplay" => json!({ "what": "say", "id": event["message_id"], "at": event["index"], "text": event["delta"] }),
         "UserPromptSubmit" => {
             // Claude Code's own notices come this way too.
             let Some(Piece::You { said, .. }) = words(str_of(event, "prompt"), vec![]).into_iter().next() else { return None };
             json!({ "what": "you", "said": said })
         }
-        "PreToolUse" => json!({ "what": "piece", "piece": step(id, tool, input) }),
-        "PostToolUse" => {
-            // A picture only has a place once it is in the file.
-            let content = if event["tool_response"].is_array() { &event["tool_response"] } else { &Value::Null };
-            json!({ "what": "piece", "piece": done(id, &event["tool_response"], content, false, vec![]) })
-        }
-        "PostToolUseFailure" => json!({ "what": "piece", "piece": done(id, &Value::Null, &event["error"], true, vec![]) }),
         "PermissionRequest" => json!({
             "what": "ask",
             "step": step("", tool, input),
@@ -1050,6 +1059,28 @@ mod tests {
         assert_eq!(model_name("claude-haiku-4-5-20251001").unwrap(), "Haiku 4.5");
         assert_eq!(model_name("claude-fable-5-2[1m]").unwrap(), "Fable 5.2");
         assert_eq!(model_name("<synthetic>"), None);
+    }
+
+    #[test]
+    fn the_side_chat_has_its_own_news() {
+        let side = |more: Value| {
+            let mut event = json!({ "session_id": "s", "agent_id": "a1" });
+            event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            heard(&event)
+        };
+        let read = side(json!({ "hook_event_name": "PreToolUse", "tool_name": "Read", "tool_use_id": "t1", "tool_input": { "file_path": "C:/p/notes.txt" } })).unwrap();
+        assert_eq!((read["what"].as_str(), read["agent"].as_str(), read["piece"]["act"].as_str()), (Some("side-step"), Some("a1"), Some("read")));
+        let said = side(json!({ "hook_event_name": "SubagentStop", "agent_type": "", "last_assistant_message": "Line 2 is **pears**." })).unwrap();
+        assert_eq!((said["what"].as_str(), said["text"].as_str(), said["session"].as_str()), (Some("side"), Some("Line 2 is **pears**."), Some("s")));
+        // Claude naming the side chat for itself, and a helper of a kind that the conversation started.
+        assert_eq!(side(json!({ "hook_event_name": "SubagentStop", "agent_type": "" })), None);
+        assert_eq!(side(json!({ "hook_event_name": "SubagentStop", "agent_type": "Explore", "last_assistant_message": "Found it." })), None);
+        assert_eq!(side(json!({ "hook_event_name": "PreToolUse", "agent_type": "Explore", "tool_name": "Read", "tool_input": {} })), None);
+        let ran = side(json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_use_id": "t1", "tool_input": {}, "tool_response": {} })).unwrap();
+        assert_eq!((ran["what"].as_str(), ran["piece"]["kind"].as_str(), ran["piece"]["id"].as_str()), (Some("side-step"), Some("done"), Some("t1")));
+        assert_eq!(heard(&json!({ "hook_event_name": "PostToolUse", "agent_id": "a2", "agent_type": "Explore", "tool_name": "Read", "tool_input": {} })), None);
+        let own = heard(&json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_use_id": "t2", "tool_input": {}, "tool_response": {} })).unwrap();
+        assert_eq!((own["what"].as_str(), own["piece"]["id"].as_str()), (Some("piece"), Some("t2")));
     }
 
     #[test]

@@ -6,6 +6,7 @@ import type { Command } from './claude';
 import type { Menu } from './menu';
 import { Diff } from './Reading';
 import { RECITE_KEY, useRecite, type Recite } from './recite';
+import { SIDE_KEY, useSide } from './side';
 import { isLong, useDraft, useTalk, type Ask, type Chip, type Choosing, type Talk } from './talk';
 import { flash, Icon } from './ui';
 
@@ -58,6 +59,8 @@ interface Form { at: number; picks: string[][] }
 export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Recite; home: string; menu: Menu | undefined; over: boolean }) {
   useTalk(talk);
   useRecite(recite);
+  const { side } = talk;
+  useSide(side);
   const draft = useDraft(talk);
   const { text, caret, chips, shell } = draft;
   const el = useRef<HTMLTextAreaElement>(null);
@@ -94,7 +97,7 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
   useEffect(() => {
     const focus = () => el.current?.focus({ preventScroll: true });
     talk.focusBox = focus;
-    if (!recite.here) focus();
+    if (!recite.here && !side.here) focus();
     return () => { if (talk.focusBox === focus) talk.focusBox = null; };
   }, [talk]);
 
@@ -119,6 +122,14 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
       talk.setDraft({ text: '', caret: 0, chips: [], shell: false });
     }
     setOpen(null);
+    // Claude's side chat has a panel of its own. While it is open, this goes on with the same chat there.
+    const btw = !what.shell && !what.chips.length && /^\/btw(?:\s+([\s\S]*))?$/.exec(full);
+    if (btw) {
+      side.show();
+      if (!btw[1]?.trim()) return;
+      if (side.waiting) return side.write(btw[1]);
+      return void side.ask(btw[1]);
+    }
     if (await talk.send({ ...what, text: full })) return;
     if (what === draft) talk.giveBack(what);
     flash('Claude is not ready for a message yet');
@@ -168,7 +179,8 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
 
   /* ---------- The lists ---------- */
 
-  const commands = (q: string): List => {
+  /** `at`: where the command begins, in the middle of a message. Then it is put there, as a word of it. */
+  const commands = (q: string, at?: number): List => {
     const all = menu?.commands ?? [];
     /** Where it is in the name, or in another name of the same command. */
     const named = (c: Command) => {
@@ -176,15 +188,22 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
       return { sure: Math.max(own, other) >= SURE, best: Math.max(own, other), other: other > own ? menu?.hints[c.name]?.also.find((a) => score(a, q) === other) : undefined };
     };
     const fits = q ? best(all, (c) => (named(c).sure ? named(c).best : q.length > 2 && c.about.toLowerCase().includes(q) ? 5 : 0)) : all;
+    // A whole name in a message needs nothing more: Enter sends the message.
+    const whole = at !== undefined && all.some((c) => c.name.toLowerCase() === q);
     return {
       // Enter only runs what you named. Otherwise it sends what you typed.
-      key: `command ${q}`, first: q && fits[0] && !named(fits[0]).sure ? -1 : 0, keys: [MOVE, ['Enter', 'to run'], ['Tab', 'to fill in and add to it'], CLOSE],
+      key: `command ${at ?? ''} ${q}`, first: whole || (q && fits[0] && !named(fits[0]).sure) ? -1 : 0,
+      keys: at === undefined ? [MOVE, ['Enter', 'to run'], ['Tab', 'to fill in and add to it'], CLOSE] : [MOVE, ['Enter', whole ? 'to send' : 'to add'], CLOSE],
       none: menu ? `No command or skill matches “${q}”. Enter sends it as it is.` : 'Reading Claude’s list of commands. That takes a moment the first time.',
       rows: fits.map((c) => {
         const hint = menu?.hints[c.name]?.hint ?? '';
         const other = q && named(c).other;
-        const fill = () => write(`/${c.name} `);
-        return { id: c.name, name: <>/{marked(c.name, named(c).sure ? q : '')}{other && <> ({marked(other, q)})</>}</>, about: c.about, note: hint.length < 34 ? hint : '', title: c.about, fill, pick: c.name === 'add-dir' ? fill : () => run(`/${c.name}`) };
+        const put = at === undefined ? null : () => {
+          const after = text.slice(el.current?.selectionStart ?? text.length);
+          write(`${text.slice(0, at)}/${c.name} ${after.replace(/^ /, '')}`, at + c.name.length + 2);
+        };
+        const fill = put ?? (() => write(`/${c.name} `));
+        return { id: c.name, name: <>/{marked(c.name, named(c).sure ? q : '')}{other && <> ({marked(other, q)})</>}</>, about: c.about, note: hint.length < 34 ? hint : '', title: c.about, fill, pick: put ?? (c.name === 'add-dir' ? fill : () => run(`/${c.name}`)) };
       }),
     };
   };
@@ -254,6 +273,8 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
   const at = Math.min(el.current?.selectionStart ?? caret, text.length);
   const path = /^\/add-dir ([^\n]*)$/.exec(text)?.[1];
   const ref = !shell && /(?:^|\s)@([^\s]*)$/.exec(text.slice(0, caret || at))?.[1];
+  // A command in the middle of a message, as Claude has it too. A path such as /usr/bin is not one.
+  const word = !shell && /(?:^|\s)\/([^\s/]*)$/.exec(text.slice(0, caret || at))?.[1];
   const list = ((): List | null => {
     if (ask) return { key: `ask ${ask.id} ${picks.at}`, rows: askRows(ask), keys: question?.multiSelect ? [['Space', 'to tick'], ['Enter', 'when you are done'], ['Esc', 'to skip']] : [], numbers: true };
     if (open === 'help') return { key: 'help', head: 'Keys in this box', plain: true, keys: [CLOSE], rows: HELP.map(([k, d]) => ({ id: k, name: k, about: d, pick: () => undefined })) };
@@ -262,6 +283,10 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
     const name = /^\/([^\s]*)$/.exec(text)?.[1];
     if (name !== undefined) return commands(name.toLowerCase());
     if (path !== undefined) return folderList(path);
+    if (typeof word === 'string' && menu) {
+      const within = commands(word.toLowerCase(), (caret || at) - word.length - 1);
+      if (within.rows.length) return within;
+    }
     return typeof ref === 'string' && !/^([~/\\]|[a-z]:)/i.test(ref) ? fileList(ref, (caret || at) - ref.length - 1) : null;
   })();
 
@@ -423,7 +448,7 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
   const next = waiting.filter((w) => !w.text.startsWith('<task-notification'));
 
   return (
-    <section ref={sheet} className={`box${shell ? ' shell' : ''}${over ? ' over' : ''}`} aria-label="Message to Claude" onFocus={() => { recite.here = false; }} onMouseDown={(e) => e.target !== el.current && !(e.target as Element).closest('.ask-code, .ask-diff') && e.preventDefault()}>
+    <section ref={sheet} className={`box${shell ? ' shell' : ''}${over ? ' over' : ''}`} aria-label="Message to Claude" onFocus={() => { recite.here = side.here = false; }} onMouseDown={(e) => e.target !== el.current && !(e.target as Element).closest('.ask-code, .ask-diff') && e.preventDefault()}>
       {list && (
         <div className="list" ref={shown}>
           {ask ? <AskHead ask={ask} talk={talk} asking={asking} picks={picks} goTo={(i) => setForm({ ...picks, at: i })} option={question?.options[sel]} /> : list.head && <div className="list-head">{list.head}</div>}
@@ -468,7 +493,12 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
       </div>
       <div className="tools">
         <button className="tool-btn" aria-label="Add" aria-expanded={open === 'plus'} title="Add a file, a folder or a command" onClick={() => { setOpen(open === 'plus' ? null : 'plus'); el.current?.focus(); }}><Icon name="plus" /></button>
-        <button className="tool-btn recite-btn" aria-expanded={recite.open} title={`Think out loud, and make a prompt of it (${RECITE_KEY})`} onClick={() => { if (!recite.open) return recite.show(); recite.hide(); el.current?.focus(); }}>Recite</button>
+        <button className="tool-btn recite-btn" aria-expanded={recite.open && !(side.open && side.front)} title={`Think out loud, and make a prompt of it (${RECITE_KEY})`} onClick={() => {
+          if (!recite.open || (side.open && side.front)) { side.back(); return recite.show(); }
+          recite.hide();
+          el.current?.focus();
+        }}>Recite</button>
+        <button className="tool-btn side-btn" aria-expanded={side.open && (side.front || !recite.open)} title={`Ask Claude something on the side, as /btw does (${SIDE_KEY})`} onClick={() => side.show()}>Side chat</button>
         {seen.mode && <button className={/manual|default/.test(seen.mode) ? 'tool-btn way' : 'tool-btn way set'} title="What Claude may do without asking (Shift+Tab)" onClick={() => { talk.key('\x1b[Z'); el.current?.focus(); }}>{seen.mode[0]!.toUpperCase() + seen.mode.slice(1)}</button>}
         <span className="space">{seen.notes.map((n) => <span key={n} className="room" title={n}>{n}</span>)}</span>
         {talk.model && <button className="tool-btn model" title="Choose another model" onClick={() => command('/model')}>{talk.model}</button>}
@@ -487,12 +517,14 @@ const homeFolder = (path: string): string => /^([a-z]:\\Users\\[^\\]+|\/Users\/[
 function Mirror({ text, shell, menu, ghost }: { text: string; shell: boolean; menu: Menu | undefined; ghost: string }) {
   const parts = useMemo(() => {
     if (shell) return text;
+    const known = (name: string) => !!menu?.commands.some((c) => c.name === name || menu.hints[c.name]?.also.includes(name));
     const name = /^\/(\S+)/.exec(text)?.[1];
-    const known = name !== undefined && menu?.commands.some((c) => c.name === name || menu.hints[c.name]?.also.includes(name));
-    const rest = known ? text.slice(name.length + 1) : text;
+    const first = name !== undefined && known(name);
+    const rest = first ? text.slice(name.length + 1) : text;
+    // A command can also stand in the middle of a message.
     return [
-      known && <span key="command" className="cmd">/{name}</span>,
-      ...rest.split(/(`[^`\n]+`|(?<=^|\s)@[^\s]+)/).map((p, i) => (i % 2 ? <span key={i} className="ref">{p}</span> : p)),
+      first && <span key="command" className="cmd">/{name}</span>,
+      ...rest.split(/(`[^`\n]+`|(?<=^|\s)@[^\s]+|(?<=\s)\/[^\s/]+(?=\s|$))/).map((p, i) => (i % 2 === 0 ? p : p[0] !== '/' ? <span key={i} className="ref">{p}</span> : known(p.slice(1)) ? <span key={i} className="cmd">{p}</span> : p)),
     ];
   }, [text, shell, menu]);
   return <>{parts}{ghost && <span className="ghost">{ghost}</span>}{'\u200b'}</>;

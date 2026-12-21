@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-/// Not the two about compacting: Claude prints a line about those.
-const EVENTS: [&str; 11] = [
+/// Not the two about compacting: Claude prints a line about those. A helper that stops may be the side chat (/btw).
+const EVENTS: [&str; 12] = [
     "UserPromptSubmit",
     "MessageDisplay",
     "PreToolUse",
@@ -26,6 +26,7 @@ const EVENTS: [&str; 11] = [
     "Interrupt",
     "PostModelSwitch",
     "SessionEnd",
+    "SubagentStop",
 ];
 
 /// How long a question may wait, in seconds. After that it can still be answered in Claude's terminal.

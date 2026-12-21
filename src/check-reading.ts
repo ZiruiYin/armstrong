@@ -1,5 +1,6 @@
 import { project, tab, until as waitFor, wait } from './check';
 import { recitedBefore, reciting } from './check-recite';
+import { sideChatting } from './check-side';
 import { isMac } from './engine';
 import { findMenu } from './menu';
 import { nothing } from './model';
@@ -168,9 +169,9 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   must(!parts().includes('long two'), 'It should stay away');
   done('keeps messages for later, gives them back, and stops Claude');
 
-  await until('the list of commands', () => Object.keys(localStorage).some((k) => k.startsWith('menu ') && k.includes('talking') && findMenu(k)?.commands.length === 11), 40_000);
+  await until('the list of commands', () => Object.keys(localStorage).some((k) => k.startsWith('menu ') && k.includes('talking') && findMenu(k)?.commands.length === 12), 40_000);
   write('/');
-  await until('all of them in the box', () => rows().length === 11 && rows().includes('/cloud'));
+  await until('all of them in the box', () => rows().length === 12 && rows().includes('/cloud'));
   write('/cos');
   await until('one by its other name', () => on('.row.on')?.textContent?.startsWith('/usage (cost)'));
   must(rows().length === 2, 'One more says it in its words');
@@ -189,6 +190,19 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await until('its own screen', () => !on('.face') && on('.term-note.own') && terminal().includes('Select model'));
   findScreen(tab()!.id)!.type('\x1b');
   await until('the reading view again', () => on('.face') && reads('Kept model as Haiku 5.5'));
+  // A command in the middle of a message is a word of it.
+  write('please use /eff');
+  await until('the command in the middle', () => on('.row.on')?.textContent?.startsWith('/effort'));
+  hit('Enter');
+  await until('it put in its place', () => area().value === 'please use /effort ' && !on('.row'));
+  write('look in /usr/bin');
+  await wait(150);
+  must(!on('.row'), 'A path is not a command');
+  write('please use /effort');
+  await until('the command, whole', () => rows().includes('/effort'));
+  hit('Enter');
+  await until('the message, because the name was whole', () => reads('HEARD "please use /effort"') && !area().value);
+  await until('Claude to be done', idle);
   done('has all of Claude\'s commands, by every name, and shows its own screens');
 
   write('see @not');
@@ -260,6 +274,7 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await until('one tab', () => project().tabs.length === 1);
   done('each tab keeps its own words');
   await reciting(done, { area, talk, write, say, until, must, idle });
+  await sideChatting(done, { area, talk, write, say, until, must, idle });
   await say('many', 'So many.');
 }
 

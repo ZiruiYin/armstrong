@@ -5,6 +5,8 @@ import { nothing, type Project, type Tab } from './model';
 import { Reading } from './Reading';
 import { reciteFor, useRecite } from './recite';
 import { RecitePanel } from './RecitePanel';
+import { useSide } from './side';
+import { SidePanel } from './SidePanel';
 import { closeTab, liveIn, rename, startOver, startTab, titleOf, type State } from './store';
 import { focusTab, talkFor, useTalk } from './talk';
 import { screenFor } from './terminals';
@@ -38,6 +40,10 @@ export function TerminalView({ s, project, tab, over }: { s: State; project: Pro
   useTalk(talk);
   const recite = reciteFor(tab.id);
   useRecite(recite);
+  const { side } = talk;
+  useSide(side);
+  // Both stand in the same place. The one you opened last is in front.
+  const sideShown = side.open && (side.front || !recite.open);
   const left = useLeft(s.prompts.includes(tab.id) && run?.state === 'open', talk.seen.box, talk.ended > 0);
   const face = !s.claudeFound || left ? 'terminal' : talk.face;
   const reading = face === 'reading';
@@ -117,7 +123,8 @@ export function TerminalView({ s, project, tab, over }: { s: State; project: Pro
               <Reading talk={talk} home={project.path} name={project.name} onFocus={focus} />
               <Box key={tab.id} talk={talk} recite={recite} home={project.path} menu={menu} over={over} />
             </div>
-            {recite.open && <RecitePanel key={tab.id} recite={recite} talk={talk} home={project.path} onShape={shape} />}
+            {sideShown && <SidePanel key={tab.id} talk={talk} recite={recite} home={project.path} />}
+            {recite.open && !sideShown && <RecitePanel key={tab.id} recite={recite} talk={talk} home={project.path} onShape={shape} />}
           </div>
         )}
         {run?.state === 'elsewhere' && (

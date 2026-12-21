@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.6.0, 2026-12-19. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.7.0, 2026-12-20. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -154,6 +154,8 @@ the title, switch between the two, and what you typed goes along. Three things a
   pressed in that dialog, so it is always one of Claude's own. The first answer counts, also one given in the
   terminal. No in your own words is Claude's No, and then your words as a message. The answers to a set of
   questions go back through the hook. An Enter within 0.7 seconds after a question comes up does not answer it: it was meant for your message.
+- **A `/` in the middle of a message**, after a space, lists the commands too, as Claude does. The one you pick is put there,
+  as a word of the message. A path such as `/usr/bin` is not taken for one, and a whole name needs nothing more: Enter sends.
 - **The list behind `/`.** Claude tells other programs about a part of its commands only. So a second Claude, out
   of sight, opens its own list and walks through it once (`src/menu.ts`). It is asked nothing, so it costs
   nothing, runs no hooks, and does not show up on your other devices. The list is kept for a day, for each project and selection.
@@ -200,6 +202,37 @@ A panel at the right of the reading view, to think out loud in. You press Record
 - **Your words** are kept by session for the newest 20, at most a second after you type them. After `/clear` they go
   along to the new session. They are removed with the session.
 - In a window narrower than 900 pixels the panel lies over the conversation.
+
+### Side chat
+
+Claude's own side chat (`/btw`), in a panel at the right of the reading view. Nothing new is made for it: Armstrong
+presses Claude's own keys in its terminal, and the answers come with Claude's hooks. The state of each tab is in
+`src/side.ts`, the panel in `src/SidePanel.tsx`, and the keys in `src/talk.ts`.
+
+- **What Claude does.** `/btw <question>` opens a side chat. Claude answers from what it knows of the conversation, and may
+  read files, but not run commands. What is asked there does not get into the conversation, or into its file. In that side
+  chat, more questions go on from the ones before. Each new `/btw` starts another one, which does not know the others.
+  Claude does not save side chats.
+- **The rule here: an open panel is one chat.** The first question is a new `/btw`. The next ones go into that side chat.
+  The x closes it, in Claude too (Ctrl+X X), and the next question is a new `/btw`. `/btw` typed in the box goes to the
+  panel, into the chat that is open.
+- **Where the cursor is.** Claude's box and its side chat each take what is typed. Ctrl+X Tab goes from one to the other.
+  The cursor stays in Claude's box, except for the moment that a question is typed in the side chat. Armstrong reads
+  where it is from the side chat's last line ("ctrl+x tab to type here" when it is not there). Before a message, a key or
+  Stop, the cursor goes back to the box, with Ctrl+X Tab and never with Esc, which would hide the side chat.
+- **Two ways to draw it.** In full screen, Claude draws its side chat as a column at the right, from the top down to its
+  box, and its own lines are cut at the column's edge. Otherwise it is a frame right above its box. Armstrong finds both
+  (`src/claude.ts`). Beside a column, only the part to its left is read as the conversation, so that Claude's line about
+  its work is still found.
+- **Hooks.** The side chat's helper has no kind (`agent_type` is empty). Its steps come as `PreToolUse` and `PostToolUse`
+  with its `agent_id`, and its answer as `SubagentStop` with `last_assistant_message`. Claude also makes such helpers to name
+  a side chat; those stop without a message and are left out. Helpers of a kind stay out, as before.
+- **An answer that does not come.** While a question waits, Claude's side chat says "Answering…". When it has said
+  nothing for 10 seconds, the panel says that no answer came.
+- **Escape** in the panel goes back to the box. It never goes on to Claude.
+- Recite and the side chat share the place at the right. The one opened last is in front, and a switch at the top picks one.
+  Claude's Ctrl+X F (make it a helper) and Ctrl+X S (send to the main prompt) are not used: **Use in conversation** puts the
+  same words in Armstrong's box.
 
 ### The scroll bar of the terminal
 
@@ -301,6 +334,8 @@ A panel at the right of the reading view, to think out loud in. You press Record
 | List and titles | Read the start and end of each conversation file | **No** |
 | What was said and done | Read the conversation file, and after that only what was added | **No** |
 | What it does at this moment, and its questions | `http` hooks in that settings file, to an address on this computer with a secret in it | Yes |
+| The side chat: asking, more questions, closing | `/btw`, Ctrl+X Tab and Ctrl+X X, typed in its terminal | The keys are Claude's own. That its answer comes as `SubagentStop` with no `agent_type` is what we saw |
+| Where the cursor is, and the side chat's state | Read the picture in the terminal (`src/claude.ts`) | **No** |
 | Mode, choices, typed text, and all commands | Read the picture in the terminal (`src/claude.ts`) | **No** |
 | Hints for commands | `initialize`, as Claude's own SDK asks it | Only through the SDK |
 | Rename | Add one `custom-title` line to the conversation file, as Claude's own SDK does | Only through the SDK |
@@ -377,6 +412,9 @@ copied here. They stay where Claude keeps them.
 | Recite fails, for example at a usage limit | Claude's own words for it in the panel. What you said is still there |
 | Record hears nothing, or may not use the microphone | Claude's own words for it in the panel |
 | The Claude behind Recite wanted to use a tool | "Claude tried to do this instead of writing it down. Try again." |
+| A side question gets no answer | After 10 seconds without "Answering…": "No answer came. Claude's terminal may say why." |
+| The side chat was closed in the terminal | The next question starts a new one, and the panel says so |
+| Claude starts again while the side chat is open | The panel says that the next question begins a new side chat |
 
 ## 8. What was tested
 
@@ -384,7 +422,8 @@ copied here. They stay where Claude keeps them.
 off the screen, twice, with a stand-in for Claude, and uses it: tabs, titles, renaming, fast typing,
 dragging, Save Selection, the closing question, a second window, and everything coming back. At the same time it
 does this with a second Armstrong for the reading view, where the stand-in has a screen, a file and hooks like Claude's:
-sending, steps, questions, plans, the lists, Claude's own screens, long conversations, and Recite. It also checks
+sending, steps, questions, plans, the lists, Claude's own screens, long conversations, Recite, and the side chat, which the
+stand-in draws in both of Claude's ways. It also checks
 that nothing keeps running. `test/sessions.mjs` compares our list with Claude's own SDK: no differences in 116
 folders on this computer.
 
@@ -408,6 +447,12 @@ conversation's file stayed the same, byte for byte, and the sessions list had no
 tokens, with Opus 5.5, it took 8 seconds, and all but 1,400 tokens came from Claude's cache. Claude's voice feature was tried with a
 real microphone for 25 seconds, out of sight and started in the same way, but not yet with the Record button itself.
 
+**By hand, with real Claude Code 2.1.353 on Windows, in full screen**, for the side chat: a question that read a file, a
+question that went on from the one before ("Teal"), messages after it, `/btw` from the box while Claude wrote a story,
+Stop with the cursor in the side chat, closing, and a new one after that, which did not know the questions before. Claude's
+work stayed in sight all the time. Then the same, more briefly, with the frame above the box that Claude draws when it is not
+in full screen. A `/` in the middle of a message listed the real commands.
+
 **Not tried yet:** a Chinese input method, dropping files with a real mouse, the system's folder picker, bringing the window forward, a pull
 request made by real Claude in the reading view, and real Claude on a Mac.
 
@@ -423,6 +468,7 @@ Everything not listed here is the same code and behaves the same.
 | Go to a project | `Ctrl+1` to `Ctrl+9` | `Cmd+1` to `Cmd+9` |
 | New window, close all windows | `Ctrl+Shift+N`, `Ctrl+Shift+Q` | `Cmd+N`, `Cmd+Q` |
 | Recite | `Ctrl+Shift+R` | `Cmd+R` |
+| Side chat | `Ctrl+Shift+B` | `Cmd+B` |
 | The microphone | Windows' own switch for desktop apps | macOS asks once. `src-tauri/Info.plist` says why |
 | Virtual desktops | Windows go back to theirs | macOS has no way to ask for that |
 | Copy and paste | `Ctrl+C` with text selected, `Ctrl+V` | `Cmd+C`, `Cmd+V` |

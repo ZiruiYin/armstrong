@@ -27,7 +27,17 @@ function recite(): void {
   const talk = findTalk(tab?.id);
   if (!tab || !talk || !now().claudeFound) return;
   if (talk.face !== 'reading') talk.setWay('reading');
+  talk.side.back();
   reciteFor(tab.id).show();
+}
+
+/** Opens Claude's side chat, in its panel beside the reading view. */
+function sideChat(): void {
+  const tab = activeTab(activeProject(now()));
+  const talk = findTalk(tab?.id);
+  if (!tab || !talk || !now().claudeFound) return;
+  if (talk.face !== 'reading') talk.setWay('reading');
+  talk.side.show();
 }
 
 /** The same keys as the system's own terminal. Every other key belongs to Claude. */
@@ -42,6 +52,7 @@ function shortcut(e: KeyboardEvent): (() => void) | null {
   if (key === 'n' && e.shiftKey !== isMac) return () => void newWindow();
   if (key === 'q' && e.shiftKey && !isMac) return () => void closeAll(); // On a Mac the menu bar has it.
   if (key === 'r' && e.shiftKey !== isMac) return recite;
+  if (key === 'b' && e.shiftKey !== isMac) return sideChat;
   if (key === '=' || key === '+') return () => setFontSize(now().saved.fontSize + 1);
   if (key === '-') return () => setFontSize(now().saved.fontSize - 1);
   if (key === '0') return () => setFontSize(13);
