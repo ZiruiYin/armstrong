@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.8.0.** Works on Windows. On a Mac, 0.7.0 was built and passed the automatic check. Nobody has used it on a
+**Version 0.8.0.** Works on Windows. On a Mac, 0.8.0 was built and passed the automatic check. Nobody has used it on a
 Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -106,12 +106,12 @@ Claude can start many agents at once, in phases: a workflow. While it runs, you 
 
 | Feature | Windows | Mac |
 |---|---|---|
-| Claude's question before a workflow shows what it is for, its phases and Claude's warning. "View raw script" shows the script | works | built, not tried |
-| One line in the conversation says how it goes: agents, time and tokens. It stays there when the workflow is over | works | built, not tried |
-| While it runs, a row on the box shows the same. Click it, and the workflow springs up from there; the conversation goes on above it | works | built, not tried |
-| Phases at the left, agents at the right. A thin grey moon is planned, a half yellow one is under way, a green one is done, and red went wrong | works | built, not tried |
-| Open an agent to see all it was asked and what it answered | works | built, not tried |
-| Click the row again, or press Esc, to close it. It opens again from its line, also long after | works | built, not tried |
+| Claude's question before a workflow shows what it is for, its phases and Claude's warning. "View raw script" shows the script | works | checked |
+| One line in the conversation says how it goes: agents, time and tokens. It stays there when the workflow is over | works | checked |
+| While it runs, a row on the box shows the same. Click it, and the workflow springs up from there; the conversation goes on above it | works | checked |
+| Phases at the left, agents at the right. A thin grey moon is planned, a half yellow one is under way, a green one is done, and red went wrong | works | checked |
+| Open an agent to see all it was asked and what it answered | works | checked |
+| Click the row again, or press Esc, to close it. It opens again from its line, also long after | works | checked |
 | Says when a workflow was paused, and follows it when it goes on | works | built, not tried |
 | Says when a workflow was stopped, went wrong, or ended because Claude was closed | built, not tried | built, not tried |
 
