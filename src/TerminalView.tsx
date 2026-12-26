@@ -57,6 +57,9 @@ export function TerminalView({ s, project, tab, over }: { s: State; project: Pro
     return () => watch.disconnect();
   }, [tab.id]);
 
+  const since = liveIn(s, tab.id)?.startedAt ?? null;
+  useEffect(() => talk.flows.setClaude(since), [talk, since]);
+
   const live = liveIn(s, tab.id)?.sessionId ?? null;
   useEffect(() => screenFor(tab.id, s.saved.fontSize).bar.setSession(live), [tab.id, live]);
 
@@ -64,6 +67,7 @@ export function TerminalView({ s, project, tab, over }: { s: State; project: Pro
     talk.shown = true;
     talk.follow(tab.sessionId, tab.copyOf);
     talk.poke(0);
+    talk.flows.wake();
     return () => { talk.shown = false; };
   }, [talk, tab.sessionId, tab.copyOf]);
 

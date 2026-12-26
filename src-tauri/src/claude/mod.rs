@@ -11,6 +11,7 @@ pub mod sessions;
 pub mod skills_folder;
 pub mod start;
 pub mod talk;
+pub mod workflows;
 
 use std::env;
 use std::path::{Path, PathBuf};

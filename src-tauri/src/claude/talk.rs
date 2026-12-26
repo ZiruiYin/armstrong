@@ -3,6 +3,7 @@
 //! late. What Claude reports while it works (see `hooks.rs`) comes at once, in the same pieces.
 
 use super::sessions;
+use super::workflows::{self, Phase};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::fs::File;
@@ -47,6 +48,10 @@ pub enum Body {
     Answers { list: Vec<(String, String)> },
     /// In the file, on the line that begins at `at`: the picture with this number.
     Picture { at: u64, nth: usize },
+    /// What a workflow is going to do.
+    Phases { list: Vec<Phase> },
+    /// A run of a workflow. `task` is this start of it, and `home` the conversation that has its files.
+    Flow { run: String, task: String, home: String, name: String, about: String, phases: Vec<Phase> },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -405,12 +410,50 @@ fn finished_behind(text: &str) -> Vec<Piece> {
     let id = format!("behind-{}-{}", get("task-id"), text.len());
     let status = get("status");
     let result = get("result");
+    if get("summary").starts_with("Dynamic workflow ") || text.contains("resumeFromRunId") {
+        return flow_ended(id, get("task-id"), &status, &unescaped(&get("summary")), &result, text);
+    }
     let body = if result.is_empty() { vec![] } else { vec![Body::Words { text: limit(result) }] };
     vec![
         Piece::Step { id: id.clone(), act: "behind", tool: String::new(), target: get("summary"), about: String::new(), given: vec![] },
         Piece::Done { id, bad: matches!(status.as_str(), "failed" | "error"), refused: false, short: status, body },
     ]
 }
+
+/// A workflow is over, or was paused. Claude says that only in words.
+fn flow_ended(id: String, task: String, status: &str, summary: &str, result: &str, text: &str) -> Vec<Piece> {
+    let state = match status {
+        "completed" => "done",
+        "failed" | "error" => "failed",
+        _ if summary.contains("was paused by") => "paused",
+        _ => "stopped",
+    };
+    // What the agents said may name other runs.
+    let own = text.replace(result, "");
+    let run = own.find("wf_").map(|at| own[at..].chars().take_while(|c| c.is_ascii_alphanumeric() || "_-".contains(*c)).collect::<String>()).unwrap_or_default();
+    let about = summary.split('"').nth(1).unwrap_or(summary).to_string();
+    let result = unescaped(result);
+    let body = if state == "failed" {
+        text_body(summary.split_once(" failed: ").map_or(summary, |(_, why)| why), false)
+    } else if result.is_empty() {
+        vec![]
+    } else {
+        vec![serde_json::from_str::<Value>(&result).map_or_else(|_| Body::Words { text: limit(result.clone()) }, |v| workflows::result(&v))]
+    };
+    let flow = Body::Flow { run, task, home: String::new(), name: String::new(), about: about.clone(), phases: vec![] };
+    vec![
+        Piece::Step { id: id.clone(), act: "flowend", tool: state.into(), target: about, about: String::new(), given: vec![flow] },
+        Piece::Done { id, bad: state == "failed", refused: false, short: String::new(), body },
+    ]
+}
+
+/// In a notice, these signs are written as a web page has them.
+fn unescaped(text: &str) -> String {
+    text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// Claude Code says this for you when you let a workflow go on. Its terminal does not show it.
+const GOES_ON: &str = "Resume the paused workflow by calling: Workflow(";
 
 /// Long texts that were pasted lie between marks of Claude's own.
 pub fn said(text: &str) -> Vec<Said> {
@@ -533,6 +576,14 @@ pub fn step(id: &str, tool: &str, input: &Value) -> Piece {
             let plan = get("plan");
             ("plan", heading(&plan), String::new(), words(plan))
         }
+        "Workflow" => {
+            let plan = workflows::plan(input);
+            let mut given = if plan.phases.is_empty() { vec![] } else { vec![Body::Phases { list: plan.phases }] };
+            if !plan.script.is_empty() {
+                given.extend(code(plan.script));
+            }
+            ("flow", plan.name, plan.about, given)
+        }
         "AskUserQuestion" => ("ask", str_of(&input["questions"][0], "question").into(), String::new(), vec![]),
         _ => {
             let mut about = String::new();
@@ -583,6 +634,13 @@ fn went_wrong(text: &str) -> Came {
 fn went_well(result: &Value, text: String) -> Came {
     let well = |short: String, body: Vec<Body>| (false, false, short, body);
     let has = |key: &str| !result[key].is_null();
+    if let Some(run) = result["runId"].as_str().filter(|r| r.starts_with("wf_")) {
+        let get = |key: &str| str_of(result, key).to_string();
+        // The agents write in the folder of this conversation. A copy of it still names the first one.
+        let home = str_of(result, "transcriptDir").rsplit(['/', '\\']).skip_while(|p| *p != "subagents").nth(1).unwrap_or_default().into();
+        let phases = workflows::plan(result).phases;
+        return well("in the background".into(), vec![Body::Flow { run: run.into(), task: get("taskId"), home, name: get("workflowName"), about: get("summary"), phases }]);
+    }
     if let Some(parts) = result["structuredPatch"].as_array() {
         // A new file: the step itself has what is in it.
         let lines = || lines_of(str_of(result, "content").lines().count());
@@ -771,6 +829,9 @@ pub fn heard(event: &Value) -> Option<Value> {
         "MessageDisplay" => json!({ "what": "say", "id": event["message_id"], "at": event["index"], "text": event["delta"] }),
         "UserPromptSubmit" => {
             // Claude Code's own notices come this way too.
+            if str_of(event, "prompt").starts_with(GOES_ON) {
+                return None;
+            }
             let Some(Piece::You { said, .. }) = words(str_of(event, "prompt"), vec![]).into_iter().next() else { return None };
             json!({ "what": "you", "said": said })
         }
@@ -873,7 +934,7 @@ pub fn plain(text: &str) -> String {
     out
 }
 
-fn limit(text: String) -> String {
+pub fn limit(text: String) -> String {
     let Some((end, _)) = text.char_indices().nth(MOST_LETTERS) else { return text };
     format!("{}\n… and {} more letters, which are not shown here", &text[..end], text[end..].chars().count())
 }
@@ -937,6 +998,31 @@ mod tests {
         assert_eq!(of(json!({ "type": "user", "isSidechain": true, "message": { "content": "a helper" } })), []);
         let done = user("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"build\" completed</summary>\n</task-notification>");
         assert!(matches!(&done[..], [Piece::Step { act: "behind", target, .. }, Piece::Done { short, bad: false, .. }] if target.contains("build") && short == "completed"));
+    }
+
+    #[test]
+    fn tells_how_a_workflow_goes() {
+        let script = "export const meta = { name: 'count-fruit', description: 'Counts', phases: [{ title: 'Look' }] }";
+        let Piece::Step { act: "flow", target, about, given, .. } = step("t", "Workflow", &json!({ "script": script })) else { panic!() };
+        assert_eq!((target.as_str(), about.as_str(), given.len()), ("count-fruit", "Counts", 2));
+        let began = json!({ "status": "async_launched", "taskId": "w1", "runId": "wf_ab-1", "workflowName": "count-fruit", "summary": "Counts", "transcriptDir": "C:\\p\\x-y\\s1\\subagents\\workflows\\wf_ab-1" });
+        let Piece::Done { body, .. } = done("t", &began, &Value::Null, false, vec![]) else { panic!() };
+        assert!(matches!(&body[..], [Body::Flow { run, task, home, .. }] if run == "wf_ab-1" && task == "w1" && home == "s1"));
+
+        let ended = |text: &str| match &finished_behind(text)[..] {
+            [Piece::Step { act: "flowend", tool, target, given, .. }, Piece::Done { bad, body, .. }] => {
+                let [Body::Flow { run, task, .. }] = &given[..] else { panic!() };
+                (tool.clone(), target.clone(), run.clone(), task.clone(), *bad, body.clone())
+            }
+            other => panic!("{other:?}"),
+        };
+        let well = ended("<task-notification>\n<task-id>w1</task-id>\n<status>completed</status>\n<summary>Dynamic workflow \"Counts\" completed</summary>\n<result>\"Two, not wf_other\"</result>\n<diagnostics>C:\\x\\wf_ab-1\\journal.jsonl</diagnostics>\n</task-notification>");
+        assert_eq!(well, ("done".into(), "Counts".into(), "wf_ab-1".into(), "w1".into(), false, vec![Body::Words { text: "Two, not wf_other".into() }]));
+        let failed = ended("<task-notification>\n<task-id>w1</task-id>\n<status>failed</status>\n<summary>Dynamic workflow \"Counts\" failed: Error: Empty\n at &lt;anonymous&gt;</summary>\n</task-notification>");
+        assert_eq!((failed.0.as_str(), failed.4, &failed.5), ("failed", true, &text_body("Error: Empty\n at <anonymous>", false)));
+        let paused = ended("<task-notification>\n<task-id>w1</task-id>\n<summary>Task \"Counts\" was paused by the user</summary>\n<recovery>Workflow({resumeFromRunId: 'wf_ab-1'})</recovery>\n</task-notification>");
+        assert_eq!((paused.0.as_str(), paused.2.as_str()), ("paused", "wf_ab-1"));
+        assert_eq!(heard(&json!({ "hook_event_name": "UserPromptSubmit", "prompt": format!("{GOES_ON}{{}})") })), None);
     }
 
     #[test]

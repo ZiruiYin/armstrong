@@ -130,6 +130,10 @@ export function dialogIn(rows: string[], box: boolean): Dialog | null {
   const cuts = between.flatMap((r, i) => (/^\s*╌{5}/.test(r) ? [i] : []));
   const full = (list: string[]) => list.map((r) => r.trim()).filter(Boolean);
   const head = full(between.slice(0, cuts[0] ?? between.length));
+  // The question about a workflow ends with a warning on more than one line.
+  const all = [...full(between), rows[above]?.trim() ?? ''];
+  const warns = all.findIndex((r) => /^Dynamic workflows can /.test(r));
+  if (warns >= 0) return { title: head[0] ?? '', about: head.slice(1), notes: [all.slice(warns).join(' ')], question: '', choices, ready: marked && !box };
   return {
     title: head[0] ?? '', about: head.slice(1), notes: cuts.length ? full(between.slice(cuts.at(-1)! + 1)) : [],
     question: rows[above]?.trim() ?? '', choices, ready: marked && !box,

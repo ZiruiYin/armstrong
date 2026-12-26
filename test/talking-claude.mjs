@@ -1,6 +1,6 @@
 // The stand-in again, now with a screen like Claude's own: a box to type in, a list of commands, questions
 // and screens of its own. It also writes the same files and reports at the same web addresses.
-// What it does with a message: "run", "edit", "ask", "plan", "long", "longer", "request", "recap", "many", "markdown" and "crash" begin with that word. The rest it answers.
+// What it does with a message: "run", "edit", "ask", "plan", "long", "longer", "request", "recap", "many", "markdown", "flow" and "crash" begin with that word. The rest it answers.
 // It has a side chat too (/btw), with Claude's keys: Ctrl+X Tab to go in and out, Ctrl+X X to close, Esc to hide.
 // As in full screen, the first one is a column at the right. The next one is a frame above its box, and so on.
 import { spawnSync } from 'node:child_process';
@@ -241,10 +241,64 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     note({ type: 'assistant', message: { role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text }] } });
   }
 
+  /* ---------- Its workflows: the same files, notices and question as the real ones ---------- */
+
+  /** What the last agent of a phase waits for: that you say so. */
+  let goOn = null;
+  let flows = 0;
+  async function flow(asks) {
+    const [run, task] = [`wf_test-${++flows}${crypto.randomUUID().slice(0, 4)}`, `w${crypto.randomUUID().slice(0, 8)}`];
+    const script = `// Counts.\nexport const meta = { name: 'count-fruit', description: 'Counts the fruit', phases: [{ title: 'Look', detail: 'one agent per fruit' }, { title: 'Sum up' }] }\n`;
+    const home = file().replace(/\.jsonl$/, '');
+    const agents = `${home}/subagents/workflows/${run}`;
+    const began = Date.now();
+    const seen = [];
+    const jot = (line) => fs.appendFileSync(`${agents}/journal.jsonl`, `${JSON.stringify(line)}\n`);
+    const starts = (label, phase) => {
+      const agent = { type: 'workflow_agent', label, phaseTitle: phase, agentId: `a${crypto.randomUUID().slice(0, 8)}`, model: 'claude-haiku-5-5', state: 'progress', startedAt: Date.now(), promptPreview: `Look at ${label}`, tokens: 1200, key: `v2:${label}` };
+      seen.push(agent);
+      jot({ type: 'started', key: agent.key, agentId: agent.agentId, label, phase });
+      fs.writeFileSync(`${agents}/agent-${agent.agentId}.jsonl`, `${JSON.stringify({ type: 'user', message: { role: 'user', content: `[Workflow harness — computed task] The computed task text follows:\n  Look at ${label},\n  all of it.` } })}\n${JSON.stringify({ type: 'assistant', message: { model: 'claude-haiku-5-5', usage: { input_tokens: 200, cache_read_input_tokens: 1000, output_tokens: 5 }, content: [] } })}\n`);
+      return agent;
+    };
+    const ends = (agent, said) => {
+      Object.assign(agent, { state: 'done', resultPreview: said, durationMs: Date.now() - agent.startedAt });
+      jot({ type: 'result', key: agent.key, agentId: agent.agentId, result: said });
+    };
+    const ask = [[' Run a dynamic workflow?', '', '  Counts the fruit', '', '  Phases:', '    1. Look — one agent per fruit', '    2. Sum up', '', '  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your usage', '  limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.', ''], ['Yes, run it', 'View raw script', 'No']];
+    const ran = await step('Workflow', { script }, asks && ask, () => {
+      fs.mkdirSync(agents, { recursive: true });
+      jot({ type: 'launched' });
+      return ['Workflow launched in background.', { status: 'async_launched', taskId: task, taskType: 'local_workflow', workflowName: 'count-fruit', runId: run, summary: 'Counts the fruit', transcriptDir: agents, scriptPath: '' }];
+    });
+    if (!ran) return;
+    void (async () => {
+      const [apple, pear] = [starts('look:apple', 'Look'), starts('look:pear', 'Look')];
+      ends(apple, 'An apple is red.');
+      await new Promise((r) => { goOn = r; });
+      ends(pear, 'A pear is green.');
+      const sum = starts('sum', 'Sum up');
+      await new Promise((r) => { goOn = r; });
+      ends(sum, 'Two kinds of fruit.');
+      fs.mkdirSync(`${home}/workflows`, { recursive: true });
+      fs.writeFileSync(`${home}/workflows/${run}.json`, JSON.stringify({ runId: run, taskId: task, status: 'completed', workflowName: 'count-fruit', summary: 'Counts the fruit', startTime: began, durationMs: Date.now() - began, totalTokens: 3600, phases: [{ title: 'Look', detail: 'one agent per fruit' }, { title: 'Sum up' }], workflowProgress: seen }));
+      const told = `<task-notification>\n<task-id>${task}</task-id>\n<status>completed</status>\n<summary>Dynamic workflow "Counts the fruit" completed</summary>\n<result>"There are **two** kinds."</result>\n<diagnostics>${agents}/journal.jsonl</diagnostics>\n</task-notification>`;
+      if (!doing) return void message(told);
+      queue.push(told);
+      note({ type: 'queue-operation', operation: 'enqueue', content: told }, false);
+    })();
+    await say('Started it.');
+  }
+
   const file1 = `${fs.realpathSync.native(process.cwd())}/notes.txt`;
   async function answer(text) {
     const word = /^\w+/.exec(text)?.[0];
-    if (word === 'run') {
+    if (text.startsWith('<task-notification>')) await say('The workflow is done.');
+    else if (word === 'flow') await flow(/ ask$/.test(text));
+    else if (text === 'go on') {
+      await say('Going on.');
+      goOn?.();
+    } else if (word === 'run') {
       const command = text.slice(4);
       const ran = await step('Bash', { command, description: 'What it is for' }, / ask$/.test(text) && [['Bash command', '', `   ${command}`, '   What it is for', '', ' Do you want to proceed?'], ['Yes', 'Yes, and don\'t ask again for this command', 'No']], () => ['one\ntwo', { stdout: 'one\ntwo', stderr: '' }]);
       if (ran) await say('It ran.');

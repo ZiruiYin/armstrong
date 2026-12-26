@@ -1,6 +1,7 @@
 import { project, tab, until as waitFor, wait } from './check';
 import { recitedBefore, reciting } from './check-recite';
 import { sideChatting } from './check-side';
+import { flowing } from './check-workflow';
 import { isMac } from './engine';
 import { findMenu } from './menu';
 import { nothing } from './model';
@@ -276,6 +277,7 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   done('each tab keeps its own words');
   await reciting(done, { area, talk, write, say, until, must, idle });
   await sideChatting(done, { area, talk, write, say, until, must, idle });
+  await flowing(done, { area, talk, say, until, must, idle });
   await say('many', 'So many.');
 }
 

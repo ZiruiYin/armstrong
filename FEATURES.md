@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.7.0.** Works on Windows. On a Mac, 0.7.0 was built and passed the automatic check. Nobody has used it on a
+**Version 0.8.0.** Works on Windows. On a Mac, 0.7.0 was built and passed the automatic check. Nobody has used it on a
 Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -100,6 +100,21 @@ Claude's own `/btw`: ask something on the side, while Claude works or not. It st
 | Recite and the side chat share the place at the right. With both open, a switch at the top picks one | checked | built, not tried |
 | Esc in the panel goes back to the box. It never reaches Claude | checked | built, not tried |
 
+## Workflows (in the conversation and on the box)
+
+Claude can start many agents at once, in phases: a workflow. While it runs, you can look at it and go on talking to Claude.
+
+| Feature | Windows | Mac |
+|---|---|---|
+| Claude's question before a workflow shows what it is for, its phases and Claude's warning. "View raw script" shows the script | works | built, not tried |
+| One line in the conversation says how it goes: agents, time and tokens. It stays there when the workflow is over | works | built, not tried |
+| While it runs, a row on the box shows the same. Click it, and the workflow springs up from there; the conversation goes on above it | works | built, not tried |
+| Phases at the left, agents at the right. A thin grey moon is planned, a half yellow one is under way, a green one is done, and red went wrong | works | built, not tried |
+| Open an agent to see all it was asked and what it answered | works | built, not tried |
+| Click the row again, or press Esc, to close it. It opens again from its line, also long after | works | built, not tried |
+| Says when a workflow was paused, and follows it when it goes on | works | built, not tried |
+| Says when a workflow was stopped, went wrong, or ended because Claude was closed | built, not tried | built, not tried |
+
 ## Session tabs and terminal
 
 | Feature | Windows | Mac |
@@ -162,6 +177,10 @@ Claude's own `/btw`: ask something on the side, while Claude works or not. It st
   It comes on top of Claude's own folder, which Claude always uses. It cannot be on the network (Windows).
 
 ## Changes
+
+- **0.8.0** (2026-12-25): **Workflows**. When Claude runs a workflow, a row on the box shows how far it is. Click it, and its
+  phases and agents spring up from the box, while the conversation goes on above. The line in the conversation keeps
+  the totals, and Claude's question shows the phases. Before, there was only "Used Workflow", and raw data.
 
 - **0.7.0** (2026-12-20): **Side chat**, Claude's own `/btw` in a panel beside the conversation. Ask while Claude works or
   not; Claude knows the conversation and what you asked before in the panel, and the answers stay out of the conversation.

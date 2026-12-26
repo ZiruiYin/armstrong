@@ -56,7 +56,8 @@ export function hear({ root }) {
     draw();
   }
 
-  setInterval(() => { if (state === 'on' && Date.now() - last > 250) state = 'ends'; }, 50);
+  // Longer than the real one waits: on a slow computer, the keys come with long gaps between them.
+  setInterval(() => { if (state === 'on' && Date.now() - last > 900) state = 'ends'; }, 50);
   process.stdin.setRawMode?.(true);
   process.stdin.on('data', (data) => {
     if (data.includes(3)) process.exit();

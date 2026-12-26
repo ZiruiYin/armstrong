@@ -228,6 +228,51 @@ pre.diff { display: grid; grid-template-columns: auto auto minmax(0, 1fr); paddi
 .queue { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; padding: 5px 6px 5px 10px; min-height: 34px; border-radius: 8px; background: var(--s-tag); font-size: 13.5px; }
 .queue span:first-child { flex: none; color: var(--s-soft); }
 .queue span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A workflow that runs is a row on the box. Opened, it springs up out of the box, on the same paper, and always has
+   the same height. A moon again: thin when it is planned, half when it is under way, full and green when it is done. */
+.box > .wf { flex: 0 1 auto; display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr); height: min(232px, 36vh); min-height: 0; margin: 0 0 4px; border-radius: 8px; background: var(--s-tag); overflow: hidden; }
+.wf-phases, .wf-agents { min-height: 0; padding: 6px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--s-soft) transparent; }
+.wf-phases { border-right: 1px solid var(--s-line); }
+.wf-phases button { display: grid; grid-template-columns: 13px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 4px 9px; border-radius: 7px; text-align: left; }
+.wf-phases button:hover, .wf-agent > summary:hover { background: var(--s-hover); }
+.wf-phases [aria-pressed=true], .wf-phases [aria-pressed=true]:hover { background: var(--ink); color: var(--s-on-ink); }
+.wf-phases .n, .wf-agent .n { color: var(--s-soft); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wf-phases [aria-pressed=true] .n { color: var(--s-on-soft); }
+.wf-about { padding: 5px 9px 7px; color: var(--s-soft); font-size: 13.5px; overflow-wrap: anywhere; }
+.wf-about.bad { color: #94271c; }
+.wf-agent > summary { display: grid; grid-template-columns: 13px minmax(0, 1fr) auto 78px 12px; align-items: center; gap: 10px; min-height: 30px; padding: 3px 9px; border-radius: 7px; cursor: pointer; list-style: none; }
+.wf-agent > summary::-webkit-details-marker { display: none; }
+.wf-agent .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-agent .tok + .n { text-align: right; }
+.wf-agent[open] > summary .arrow { transform: rotate(90deg); }
+.wf-agent dl { margin: 2px 9px 10px 32px; font-size: 14px; line-height: 1.5; }
+.wf-agent dt { margin-top: 6px; color: var(--s-soft); font-size: 13px; }
+.wf-agent dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.wf-agent dd.mono { font: 400 13px/1.5 var(--mono); letter-spacing: 0; }
+.wf .m, .flow .m { flex: none; width: 13px; height: 13px; border: 1.5px solid var(--s-soft); border-radius: 50%; box-shadow: inset 2.5px 0 0 var(--s-soft); }
+.wf .m.done, .flow .m.done { box-shadow: none; border-color: #1d7a43; background: #3fb96e; }
+.wf .m.doing { box-shadow: none; border-color: var(--ink); background: linear-gradient(90deg, var(--s-tag) 50%, var(--gold) 0); }
+.wf .m.failed, .flow .m.failed { box-shadow: none; border-color: #94271c; background: #d2574a; }
+.wf-phases [aria-pressed=true] .m:not(.done, .failed) { border-color: var(--s-on-soft); }
+.wf-phases [aria-pressed=true] .m:not(.done, .failed, .doing) { box-shadow: inset 2.5px 0 0 var(--s-on-soft); }
+.wf-phases [aria-pressed=true] .m.doing { background: linear-gradient(90deg, var(--ink) 50%, var(--gold) 0); }
+.flow { width: 100%; padding-right: 12px; text-align: left; }
+.flow:hover { background: var(--s-hover); }
+.flow .moon { background: #b9bcb6; box-shadow: inset -8px 0 0 var(--ink); }
+.queue.flow b { flex: 0 1 auto; min-width: 0; font-weight: calc(var(--w) + 100); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow .bar { flex: 0 1 180px; height: 6px; border-radius: 3px; background: var(--s-line); overflow: hidden; }
+.flow .bar i { display: block; height: 100%; background: #2f9d5a; }
+.flow .num { flex: none; color: var(--s-soft); font-variant-numeric: tabular-nums; }
+.flow.bad .num { color: #94271c; }
+.flow .up { margin-left: auto; display: grid; transform: rotate(-90deg); transition: transform 0.12s; }
+.flow[aria-expanded=true] .up { transform: rotate(90deg); }
+.phases { margin: 2px 5px 7px; padding: 8px 12px; border-radius: 8px; background: var(--deep); list-style: none; }
+.phases li { display: grid; grid-template-columns: 18px auto minmax(0, 1fr); gap: 8px; padding: 2px 0; }
+.phases span { color: var(--dim); }
+.phases b { font-weight: calc(var(--w) + 100); }
+.box .phases { flex: 0 1 auto; min-height: 60px; max-height: 200px; margin: 0 10px 8px; background: var(--s-tag); overflow: auto; scrollbar-width: thin; }
+.box .phases span { color: var(--s-soft); }
+
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px 2px; }
 .chip { display: flex; align-items: center; gap: 8px; max-width: 300px; height: 34px; padding: 0 4px 0 10px; border-radius: 8px; background: var(--s-tag); font-size: 13.5px; }
 .chip img { width: 34px; height: 26px; margin-left: -6px; border-radius: 5px; object-fit: cover; }
@@ -342,9 +387,18 @@ pre.diff { display: grid; grid-template-columns: auto auto minmax(0, 1fr); paddi
 }
 @media (prefers-reduced-motion: no-preference) {
   .moon { animation: moon 3.2s steps(1) infinite; }
+  .wf { animation: springs 0.16s ease-out; }
 }
 /* From a new moon to a full one and back. The light comes from the right first, as in the north. */
 @keyframes moon {
   0% { box-shadow: inset 0 0 0 var(--gold); } 12% { box-shadow: inset -4px 0 0 var(--gold); } 25% { box-shadow: inset -8px 0 0 var(--gold); } 37% { box-shadow: inset -12px 0 0 var(--gold); }
   50% { box-shadow: inset -15px 0 0 var(--gold); } 62% { box-shadow: inset 12px 0 0 var(--gold); } 75% { box-shadow: inset 8px 0 0 var(--gold); } 87% { box-shadow: inset 4px 0 0 var(--gold); }
+}
+@keyframes springs { from { height: 0; opacity: 0; } }
+@container (max-width: 700px) {
+  .box > .wf { display: block; height: min(330px, 46vh); overflow-y: auto; scrollbar-width: thin; }
+  .wf-phases, .wf-agents { overflow: visible; }
+  .wf-phases { border-right: 0; border-bottom: 1px solid var(--s-line); }
+  .wf-agent > summary { grid-template-columns: 13px minmax(0, 1fr) auto 12px; }
+  .wf-agent .tok, .flow .bar { display: none; }
 }

@@ -8,7 +8,7 @@ mod procs;
 mod state;
 mod tabs;
 
-use claude::{addons, history, hooks::Hooks, live, recite::{self, Ask, Shaped}, sessions, skills_folder, start::{self, Start}, talk};
+use claude::{addons, history, hooks::Hooks, live, recite::{self, Ask, Shaped}, sessions, skills_folder, start::{self, Start}, talk, workflows};
 use serde::Serialize;
 use serde_json::Value;
 use state::{Claim, Patch, Place, Saved, Window};
@@ -205,6 +205,17 @@ fn let_go(hooks: State<Hooks>, ask: u32) {
 #[tauri::command(async)]
 fn talk_read(id: String, since: Option<u64>, before: Option<u64>) -> Option<talk::Part> {
     talk::read(&id, since, before)
+}
+
+/// How a run of a workflow goes, and all that one of its agents was asked and answered.
+#[tauri::command(async)]
+fn workflow(id: String, run: String, task: String, since: u64) -> Option<workflows::Flow> {
+    workflows::read(&id, &run, &task, since)
+}
+
+#[tauri::command(async)]
+fn workflow_agent(id: String, run: String, agent: String) -> Option<workflows::Words> {
+    workflows::words(&id, &run, &agent)
 }
 
 #[tauri::command(async)]
@@ -557,6 +568,8 @@ fn main() {
             let_go,
             talk_read,
             talk_picture,
+            workflow,
+            workflow_agent,
             typed_before,
             claude_version,
             command_hints,

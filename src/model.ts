@@ -30,6 +30,7 @@ export interface Live {
   name: string | null;
   nameSource: string | null;
   nameSince: number | null;
+  startedAt: number;
   tabId: string | null;
 }
 

@@ -1,5 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { Addon, Addons, Now, Patch, Project, Saved, Selection, Session } from './model';
+import type { AgentWords, Flow } from './flows';
 import type { News, Part } from './talk';
 
 export const isMac = navigator.userAgent.includes('Mac');
@@ -63,6 +64,9 @@ export const letGo = (ask: number) => invoke<void>('let_go', { ask });
 
 /** The end of a conversation, what was added since, or the part before a place in its file. Null when it has no file yet. */
 export const talkRead = (id: string, where: { since?: number; before?: number } = {}) => invoke<Part | null>('talk_read', { id, ...where });
+/** How a run of a workflow goes. `task` is the start of it that is meant, and `since` when that was. */
+export const workflow = (id: string, run: string, task: string, since: number) => invoke<Flow | null>('workflow', { id, run, task, since });
+export const workflowAgent = (id: string, run: string, agent: string) => invoke<AgentWords | null>('workflow_agent', { id, run, agent });
 export const talkPicture = (id: string, at: number, nth: number) => invoke<string | null>('talk_picture', { id, at, nth });
 /** What you typed to Claude in this project before, oldest first. */
 export const typedBefore = (cwd: string) => invoke<string[]>('typed_before', { cwd });

@@ -7,8 +7,9 @@ import type { Menu } from './menu';
 import { Diff } from './Reading';
 import { RECITE_KEY, useRecite, type Recite } from './recite';
 import { SIDE_KEY, useSide } from './side';
-import { isLong, useDraft, useTalk, type Ask, type Chip, type Choosing, type Talk } from './talk';
+import { isLong, isNotice, useDraft, useTalk, type Ask, type Chip, type Choosing, type Talk } from './talk';
 import { flash, Icon } from './ui';
+import { FlowRows, Phases } from './Workflow';
 
 /* Where you type to Claude. Lists open above the words, inside the box, so the words never move. Commands come
    from Claude's own list, and Claude's own questions are answered here too. */
@@ -346,6 +347,7 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
       setOpen(null);
       return setClosed(text);
     }
+    if (talk.flows.open) return talk.flows.toggle(null);
     if (working) return talk.stop();
     if (shell && !text) return talk.setDraft({ shell: false });
     if (!text && !chips.length) return talk.key('\x1b'); // Twice opens Claude's own way back to an earlier message.
@@ -445,10 +447,10 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
     : working ? 'Add something. Claude gets it as soon as it can'
     : seen.suggests || 'Ask Claude, or type / for commands, @ for files, ! for the shell';
   const ready = !!text.trim() || chips.length > 0;
-  const next = waiting.filter((w) => !w.text.startsWith('<task-notification'));
+  const next = waiting.filter((w) => !isNotice(w.text));
 
   return (
-    <section ref={sheet} className={`box${shell ? ' shell' : ''}${over ? ' over' : ''}`} aria-label="Message to Claude" onFocus={() => { recite.here = side.here = false; }} onMouseDown={(e) => e.target !== el.current && !(e.target as Element).closest('.ask-code, .ask-diff') && e.preventDefault()}>
+    <section ref={sheet} className={`box${shell ? ' shell' : ''}${over ? ' over' : ''}`} aria-label="Message to Claude" onFocus={() => { recite.here = side.here = false; }} onMouseDown={(e) => e.target !== el.current && !(e.target as Element).closest('.ask-code, .ask-diff, .wf dd') && e.preventDefault()}>
       {list && (
         <div className="list" ref={shown}>
           {ask ? <AskHead ask={ask} talk={talk} asking={asking} picks={picks} goTo={(i) => setForm({ ...picks, at: i })} option={question?.options[sel]} /> : list.head && <div className="list-head">{list.head}</div>}
@@ -470,6 +472,7 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
           {list.keys.length > 0 && <div className="keys">{list.keys.map(([k, d]) => <span key={k}><b>{k}</b> {d}</span>)}</div>}
         </div>
       )}
+      <FlowRows talk={talk} hidden={!!ask} onDone={() => el.current?.focus()} />
       {next.map((w, i) => (
         <div key={i} className="queue"><span>Goes next</span><span>{w.text}</span>{i === next.length - 1 && <button className="x" aria-label="Take it back into the box" title={next.length > 1 ? 'Take these back into the box (↑)' : 'Take it back into the box (↑)'} onClick={() => talk.recall()}><Icon name="close" size={12} /></button>}</div>
       ))}
@@ -534,7 +537,7 @@ function Mirror({ text, shell, menu, ghost }: { text: string; shell: boolean; me
 
 const WANTS: Record<string, string> = {
   run: 'Claude wants to run a command', edit: 'Claude wants to edit a file', write: 'Claude wants to write a file', read: 'Claude wants to read a file', page: 'Claude wants to read a page',
-  web: 'Claude wants to search the web', plan: 'Claude has a plan', skill: 'Claude wants to use a skill',
+  web: 'Claude wants to search the web', plan: 'Claude has a plan', skill: 'Claude wants to use a skill', flow: 'Claude wants to run a workflow',
 };
 
 function AskHead({ ask, talk, asking, picks, goTo, option }: { ask: Ask; talk: Talk; asking: Choosing[] | null; picks: Form; goTo: (at: number) => void; option: Choosing['options'][number] | undefined }) {
@@ -554,13 +557,18 @@ function AskHead({ ask, talk, asking, picks, goTo, option }: { ask: Ask; talk: T
   const diff = step.given.find((b) => b.as === 'diff');
   const file = ['edit', 'write', 'read'].includes(step.act);
   const code = step.given.find((b) => b.as === 'text');
-  const about = [helper && `${helper}, a helper`, step.act === 'run' || step.act === 'mcp' ? step.about : ''].filter(Boolean).join('. ');
+  const phases = step.given.find((b) => b.as === 'phases');
+  // Its second answer shows the script in the place of the phases, and then the phases again.
+  const raw = !phases || !!dialog?.choices.some((c) => /^View workflow summary/.test(c.text));
+  const flow = step.act === 'flow';
+  const about = [helper && (helper === 'workflow-subagent' ? 'An agent of the workflow' : `${helper}, a helper`), flow ? step.about || step.target : step.act === 'run' || step.act === 'mcp' ? step.about : ''].filter(Boolean).join('. ');
   return (
     <>
       <div className="list-head"><strong>{WANTS[step.act] ?? `Claude wants to use ${step.tool.replaceAll('_', ' ')}`}</strong><span>{about}</span></div>
-      {step.act !== 'plan' && step.target && !(code && !file) && <pre className="ask-code">{step.target}</pre>}
+      {step.act !== 'plan' && !flow && step.target && !(code && !file) && <pre className="ask-code">{step.target}</pre>}
       {diff && <div className="ask-diff"><Diff parts={diff.parts} file={step.target} /></div>}
-      {code && <div className="ask-diff"><pre className="plain">{code.text}</pre></div>}
+      {flow && !raw && phases && <Phases list={phases.list} />}
+      {code && (!flow || raw) && <div className="ask-diff"><pre className="plain">{code.text}</pre></div>}
       {dialog?.notes.map((n) => <p key={n} className="list-note">{n}</p>)}
       {dialog?.question && <p className="list-note">{dialog.question}</p>}
     </>

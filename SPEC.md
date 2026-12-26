@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.7.0, 2026-12-20. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.8.0, 2026-12-25. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
 
 ## 1. What it is
 
@@ -234,6 +234,26 @@ presses Claude's own keys in its terminal, and the answers come with Claude's ho
   Claude's Ctrl+X F (make it a helper) and Ctrl+X S (send to the main prompt) are not used: **Use in conversation** puts the
   same words in Armstrong's box.
 
+### Workflows
+
+Claude's workflows: a script that starts many agents, in phases. Which ones there are is in `src/flows.ts`, what you see in
+`src/Workflow.tsx`, and what is read from Claude's files in `src-tauri/src/claude/workflows.rs`.
+
+- **What is planned** is only in the script, in `export const meta = {…}` at its top. Claude only takes one without
+  anything to work out in it, so Armstrong reads it as data and never runs it. Which agents come is not known before they start.
+- **While it runs**, Claude keeps a journal: which agent started, in which phase, and which one is done. Each agent has a
+  conversation file of its own; its model, tokens and times come from that. Armstrong reads them once a second, only while
+  a workflow runs and its tab is in sight.
+- **At the end** Claude writes one file with everything, also when you stop or pause it. For both it says "killed". Only
+  its notice in words tells a pause from a stop.
+- **After a pause** the run keeps its name and its folder, but is a new task. So the last file only counts when it names the
+  task that was started last. The line of the first start then says that it goes on below.
+- **When Claude is closed**, its workflows end, and it writes nothing. So a workflow only counts as running while the Claude
+  that runs in the tab is older than the workflow.
+- **On the box.** The panel always has the same height, and the end of the conversation moves up with it. A question of
+  Claude's takes its place until it is answered. Escape closes the panel first, and only then stops Claude.
+- Stopping, pausing and saving a workflow is done in Claude's own screen: type `/workflows`.
+
 ### The scroll bar of the terminal
 
 - It sits in the empty strip at the right of the terminal and hides when there is nothing to scroll.
@@ -336,6 +356,7 @@ presses Claude's own keys in its terminal, and the answers come with Claude's ho
 | What it does at this moment, and its questions | `http` hooks in that settings file, to an address on this computer with a secret in it | Yes |
 | The side chat: asking, more questions, closing | `/btw`, Ctrl+X Tab and Ctrl+X X, typed in its terminal | The keys are Claude's own. That its answer comes as `SubagentStop` with no `agent_type` is what we saw |
 | Where the cursor is, and the side chat's state | Read the picture in the terminal (`src/claude.ts`) | **No** |
+| How a workflow goes | Read its journal, the files of its agents and its last file (`src-tauri/src/claude/workflows.rs`) | **No** |
 | Mode, choices, typed text, and all commands | Read the picture in the terminal (`src/claude.ts`) | **No** |
 | Hints for commands | `initialize`, as Claude's own SDK asks it | Only through the SDK |
 | Rename | Add one `custom-title` line to the conversation file, as Claude's own SDK does | Only through the SDK |
@@ -422,8 +443,8 @@ copied here. They stay where Claude keeps them.
 off the screen, twice, with a stand-in for Claude, and uses it: tabs, titles, renaming, fast typing,
 dragging, Save Selection, the closing question, a second window, and everything coming back. At the same time it
 does this with a second Armstrong for the reading view, where the stand-in has a screen, a file and hooks like Claude's:
-sending, steps, questions, plans, the lists, Claude's own screens, long conversations, Recite, and the side chat, which the
-stand-in draws in both of Claude's ways. It also checks
+sending, steps, questions, plans, the lists, Claude's own screens, long conversations, Recite, workflows, and the side chat, which
+the stand-in draws in both of Claude's ways. It also checks
 that nothing keeps running. `test/sessions.mjs` compares our list with Claude's own SDK: no differences in 116
 folders on this computer.
 
@@ -452,6 +473,10 @@ question that went on from the one before ("Teal"), messages after it, `/btw` fr
 Stop with the cursor in the side chat, closing, and a new one after that, which did not know the questions before. Claude's
 work stayed in sight all the time. Then the same, more briefly, with the frame above the box that Claude draws when it is not
 in full screen. A `/` in the middle of a message listed the real commands.
+
+**By hand, with real Claude Code 2.1.358 on Windows**, for workflows: the question, its raw script and back, a workflow with two
+phases, the panel while it ran, pausing it in Claude's own screen, letting it go on, and its end. What Claude writes when one is
+stopped, goes wrong, or is cut off by closing Claude was tried in its terminal, and not in Armstrong's window.
 
 **Not tried yet:** a Chinese input method, dropping files with a real mouse, the system's folder picker, bringing the window forward, a pull
 request made by real Claude in the reading view, and real Claude on a Mac.

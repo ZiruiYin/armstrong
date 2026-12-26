@@ -1,9 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as engine from './engine';
 import { Copy, copyText, paint, Prose, Typed, Web } from './Prose';
+import { flowOf } from './flows';
 import type { Body, Hunk, Item, Said, Step, Talk } from './talk';
 import { useTalk } from './talk';
 import { Icon, type IconName } from './ui';
+import { FlowEnd, FlowLine, Phases } from './Workflow';
 
 /* The conversation, drawn to be read. Everything Claude's terminal tells is here, one line for each step,
    and what is folded opens with a click. */
@@ -52,7 +54,7 @@ function Picture({ source, at, nth }: { source: string; at: number; nth: number 
 
 const MOONS: Record<string, string> = { completed: 'done', in_progress: 'doing' };
 
-function Part({ body: b, file, source }: { body: Body; file: string; source: string }) {
+export function Part({ body: b, file, source }: { body: Body; file: string; source: string }) {
   switch (b.as) {
     case 'text': return <div className="body"><pre>{b.code ? paint(b.text, file.split('.').pop() ?? '') : b.text}</pre><Copy text={() => b.text} /></div>;
     case 'words': return <div className="body words"><Prose text={b.text} /></div>;
@@ -60,6 +62,8 @@ function Part({ body: b, file, source }: { body: Body; file: string; source: str
     case 'todo': return <ul className="todo">{b.list.map((t, i) => <li key={i} className={MOONS[t.state] ?? ''}><i /><span>{t.text}</span></li>)}</ul>;
     case 'links': return <ul className="body words links">{b.links.map((l, i) => <li key={i}><Web url={l.url}>{l.title}</Web> <small>{l.url.split('/')[2]}</small></li>)}</ul>;
     case 'answers': return <Answers list={b.list} />;
+    case 'phases': return <Phases list={b.list} />;
+    case 'flow': return null;
     case 'picture': return <div className="body words"><Picture source={source} at={b.at} nth={b.nth} /></div>;
   }
 }
@@ -86,6 +90,7 @@ const ACTS: Record<string, [did: string, doing: string, wanted: string, icon: Ic
   plan: ['Plan', 'Plan', 'Plan', 'list'],
   ask: ['Asked you', 'Asks you', 'Asked you', 'dots'],
   mcp: ['Used', 'Using', 'Wanted to use', 'plug', 'Tried to use'],
+  flow: ['Ran the workflow', 'Starting the workflow', 'Wanted to run the workflow', 'branch', 'Tried to run the workflow'],
   behind: ['In the background', 'In the background', 'In the background', 'run'],
   other: ['Used', 'Using', 'Wanted to use', 'dots', 'Tried to use'],
 };
@@ -148,7 +153,7 @@ export const StepRow = memo(function StepRow({ item, working, home, real, source
         </span>
         <span className="arrow"><Icon name="chevron" size={12} /></span>
       </summary>
-      {open && all.map((b, i) => <Part key={i} body={b} file={item.target} source={source} />)}
+      {open && all.map((b, i) => <Part key={i} body={b} file={act === 'flow' ? 'script.js' : item.target} source={source} />)}
     </details>
   );
 });
@@ -168,7 +173,7 @@ function Thought({ text }: { text: string }) {
 
 /* ---------- Everything else ---------- */
 
-const lengthOf = (ms: number): string => {
+export const lengthOf = (ms: number): string => {
   const s = Math.max(1, Math.round(ms / 1000));
   if (s < 60) return `${s} s`;
   const m = Math.floor(s / 60);
@@ -259,6 +264,7 @@ export function Reading({ talk, home, name, onFocus }: { talk: Talk; home: strin
   const before = useRef<{ height: number; from: number } | null>(null);
   const { items, seen, asks } = talk;
   const working = seen.working !== null || asks.length > 0;
+  const flows = talk.flows.running.length;
   const plan = asks.find((a) => a.step.act === 'plan');
   const groups = useMemo(() => grouped(items), [items]);
   const source = talk.source ?? '';
@@ -299,7 +305,8 @@ export function Reading({ talk, home, name, onFocus }: { talk: Talk; home: strin
       top.current = box.scrollTop;
     });
     watch.observe(box);
-    watch.observe(box.firstElementChild!);
+    // With the room that is left for the box, which grows when a workflow is opened there.
+    watch.observe(box.firstElementChild!, { box: 'border-box' });
     return () => watch.disconnect();
   }, []);
 
@@ -337,13 +344,14 @@ export function Reading({ talk, home, name, onFocus }: { talk: Talk; home: strin
         {groups.map((g) => {
           if ('steps' in g) {
             const steps = g.steps.filter((i) => !(plan && i.kind === 'step' && i.act === 'plan' && !i.done));
-            return steps.length > 0 && <div key={g.key} className="steps">{steps.map((i) => (i.kind === 'think' ? <Thought key={i.key} text={i.text} /> : <StepRow key={i.key} item={i} working={working} home={home} real={real} source={source} />))}</div>;
+            return steps.length > 0 && <div key={g.key} className="steps">{steps.map((i) => (i.kind === 'think' ? <Thought key={i.key} text={i.text} /> : flowOf(i.done?.body) ? <FlowLine key={i.key} talk={talk} item={i} /> : i.act === 'flowend' ? <FlowEnd key={i.key} talk={talk} item={i} source={source} /> : <StepRow key={i.key} item={i} working={working} home={home} real={real} source={source} />))}</div>;
           }
           if ('answers' in g) return <Answers key={g.key} list={g.answers} />;
           return <Other key={g.key} item={g.item} source={source} last={answerBefore(g.key)} />;
         })}
         {plan && <Plan step={plan.step} />}
         {seen.working !== null && <div className="busy" role="status"><span className="moon" /><span>{seen.working || 'Working'}</span></div>}
+        {seen.working === null && !asks.length && flows > 0 && <div className="busy" role="status"><span className="moon" /><span>Waiting for {flows} workflow{flows > 1 ? 's' : ''} to finish</span></div>}
       </div>
     </div>
   );

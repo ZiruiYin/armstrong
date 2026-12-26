@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { look, NOTHING, type Look } from './claude';
 import * as engine from './engine';
+import { Flows, type Phase } from './flows';
 import { findRecite } from './recite';
 import { Side, type SideNews } from './side';
 import { findScreen, type Screen } from './terminals';
@@ -20,7 +21,9 @@ export type Body =
   | { as: 'todo'; list: { state: string; text: string }[] }
   | { as: 'links'; links: { title: string; url: string }[] }
   | { as: 'answers'; list: [string, string][] }
-  | { as: 'picture'; at: number; nth: number };
+  | { as: 'picture'; at: number; nth: number }
+  | { as: 'phases'; list: Phase[] }
+  | { as: 'flow'; run: string; task: string; home: string; name: string; about: string; phases: Phase[] };
 
 export interface Step { kind: 'step'; id: string; act: string; tool: string; target: string; about: string; given: Body[] }
 export interface Done { kind: 'done'; id: string; bad: boolean; refused: boolean; short: string; body: Body[] }
@@ -84,6 +87,9 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** To find the same text again. Claude changes spaces a little, and gives pictures a number. */
 const bare = (text: string): string => text.replace(/\[(?:Image|Pasted text) #\d+[^\]]*\]/g, '').replace(/\s+/g, '');
 const wordsOf = (said: Said[]): string => said.map((s) => s.text).join('\n');
+
+/** What waits because Claude Code itself put it there. Its terminal does not show that either. */
+export const isNotice = (text: string): boolean => text.startsWith('<task-notification') || text.startsWith('Resume the paused workflow by calling: Workflow(');
 
 /** Pieces this long reach Claude as typed text. A longer one would be marked as pasted. */
 const PIECE = 240;
@@ -157,6 +163,7 @@ export class Talk {
   focusBox: (() => void) | null = null;
   /** Claude's side chat (/btw), in the panel beside this. */
   readonly side: Side = new Side(this);
+  readonly flows: Flows = new Flows(this);
 
   constructor(readonly tabId: string) {
     this.way = localStorage.getItem('way') === 'terminal' ? 'terminal' : 'reading';
@@ -172,7 +179,9 @@ export class Talk {
   private changed(): void {
     this.version++;
     this.listeners.forEach((fn) => fn());
+    this.flows.wake();
   }
+  redraw(): void { this.changed(); }
 
   setDraft(next: Partial<Draft>): void {
     this.draft = { ...this.draft, ...next };
@@ -211,6 +220,7 @@ export class Talk {
     this.source = null;
     this.to = undefined;
     this.lateDone.clear();
+    this.flows.open = null;
     this.changed();
   }
 
@@ -304,6 +314,7 @@ export class Talk {
     switch (piece.kind) {
       case 'done': return this.finish(piece);
       case 'wait': {
+        if (isNotice(piece.text)) this.flows.notice(piece.text);
         const at = this.waiting.findIndex((w) => !w.sure && bare(w.text) === bare(piece.text));
         if (at >= 0) this.waiting = this.waiting.map((w, i) => (i === at ? { ...w, sure: true } : w));
         else this.waiting = [...this.waiting, { text: piece.text, sure: true, since: Date.now() }];
@@ -531,7 +542,9 @@ export class Talk {
     this.closing = undefined;
     if (!ask.ready) return;
     const words = bare([ask.title, ...ask.about, ask.question].join(''));
-    const fits = (a: Ask | undefined) => !!a?.step.target && words.includes(bare(a.step.target));
+    // A workflow is asked about in its own words, without its name.
+    const by = (a: Ask) => (a.step.act === 'flow' && a.step.about) || a.step.target;
+    const fits = (a: Ask | undefined) => !!a && !!by(a) && words.includes(bare(by(a)));
     const now = fits(this.ask) ? this.ask! : this.asks.find(fits) ?? this.ask!;
     if (now.id === this.open) return;
     const before = this.open;
@@ -920,6 +933,7 @@ export class Talk {
 
   dispose(): void {
     this.side.dispose();
+    this.flows.dispose();
     for (const t of this.timers) clearTimeout(t);
     clearTimeout(this.soon);
     clearTimeout(this.tidying);
