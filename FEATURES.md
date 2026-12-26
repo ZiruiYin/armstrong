@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.8.1.** Works on Windows. On a Mac, 0.8.0 was built and passed the automatic check. Nobody has used it on a
+**Version 0.8.1.** Works on Windows. On a Mac, 0.8.1 was built and passed the automatic check. Nobody has used it on a
 Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
