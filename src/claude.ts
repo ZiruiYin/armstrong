@@ -10,10 +10,17 @@ export interface Dialog {
   about: string[];
   notes: string[];
   question: string;
+  /** `key`: its number. Some questions have none, and there the arrows go to it from the `marked` one. */
   choices: { key: string; text: string }[];
+  marked: number;
   /** Claude listens to the keys now. */
   ready: boolean;
 }
+
+/** A command that runs: what Claude calls it, the command as far as it is shown, and how long and how much so far. */
+export interface Running { label: string; command: string; got: string }
+/** A helper that works in the background, as its row says it. */
+export interface Helper { kind: string; about: string; got: string }
 
 export interface Look {
   /** Claude's own box to type in is there. Without it, a screen of Claude's own is open. */
@@ -24,6 +31,12 @@ export interface Look {
   suggests: string;
   /** What Claude does, in its own word, or null when it does nothing. */
   working: string | null;
+  running: Running | null;
+  /** While it does nothing itself: "Waiting for 1 background agent to finish". */
+  waits: string;
+  /** After it was done: "1 shell still running". */
+  still: string;
+  helpers: Helper[];
   mode: string;
   /** Other things Claude says around its box, such as a pull request or little room left. */
   notes: string[];
@@ -36,14 +49,14 @@ export interface Look {
   side: { focused: boolean; answering: boolean } | null;
 }
 
-export const NOTHING: Look = { box: false, typed: '', suggests: '', working: null, mode: '', notes: [], ask: null, empty: true, model: null, effort: null, side: null };
+export const NOTHING: Look = { box: false, typed: '', suggests: '', working: null, running: null, waits: '', still: '', helpers: [], mode: '', notes: [], ask: null, empty: true, model: null, effort: null, side: null };
 
 const LINE = /^\s*[─▔━]{10}/;
 const PROMPT = /^[❯>!](?:[\s\u00a0]|$)/;
 /** Claude points with one sign or the other, by what it thinks the terminal can draw. */
 const CHOICE = /^(\s*)([❯>])?\s*(\d{1,2})\.\s+(\S.*)$/;
 /** Hints about keys that work in Claude's box. Armstrong's box has its own. */
-const HINT = /shift\+tab|for shortcuts|for agents|for shell mode|to interrupt|to edit in|\/effort$|to stash|^\W*$/i;
+const HINT = /shift\+tab|for shortcuts|for agents|for shell mode|to interrupt|to edit in|\/effort$|to stash|to manage|\/tasks to see|^\W*$/i;
 
 /** Where Claude's box is: the line above it and the line below it. */
 export function boxIn(rows: string[]): { top: number; end: number } | null {
@@ -104,24 +117,47 @@ function frameIn(rows: string[], box: number): SideAt | null {
 export const sideIn = (term: Terminal, rows: string[], box: number | undefined): SideAt | null =>
   columnIn(term, rows) ?? (box === undefined ? null : frameIn(rows, box));
 
-export function dialogIn(rows: string[], box: boolean): Dialog | null {
-  let first = -1;
-  for (let i = rows.length - 1; i >= 0 && first < 0; i--) if (CHOICE.exec(rows[i]!)?.[3] === '1') first = i;
+interface Choices { first: number; choices: Dialog['choices']; marked: number }
+
+function numbersIn(rows: string[]): Choices | null {
+  const first = rows.findLastIndex((r) => CHOICE.exec(r)?.[3] === '1');
   if (first < 0) return null;
   const choices: Dialog['choices'] = [];
-  let marked = false;
+  let marked = -1;
   let column = 0;
   for (const row of rows.slice(first)) {
     const at = CHOICE.exec(row);
     if (at && Number(at[3]) === choices.length + 1) {
+      if (at[2]) marked = choices.length;
       choices.push({ key: at[3]!, text: at[4]!.trim() });
-      marked ||= !!at[2];
       column = row.indexOf(at[4]!);
     } else if (row.trim() && row.search(/\S/) >= column && choices.length) choices.at(-1)!.text += ` ${row.trim()}`; // It goes on.
     else break;
   }
+  return choices.length < 2 ? null : { first, choices, marked };
+}
+
+/** Answers without numbers, below a line and a question. One has a sign before it, and all begin in the same column. */
+function plainIn(rows: string[]): Choices | null {
+  const at = rows.findLastIndex((r) => /^\s*[❯>]\s+\S/.test(r) && !CHOICE.test(r));
+  const column = /^\s*[❯>]\s+/.exec(rows[at] ?? '')?.[0].length;
+  const fits = (r: string | undefined) => !!r?.trim() && r.search(/\S/) === column;
+  let first = at;
+  while (fits(rows[first - 1])) first--;
+  let end = at + 1;
+  while (fits(rows[end])) end++;
+  const asks = rows.slice(0, Math.max(first, 0)).findLast((r) => r.trim());
+  if (end - first < 2 || !asks?.trim().endsWith('?') || !rows.slice(0, first).some((r) => LINE.test(r))) return null;
+  return { first, choices: rows.slice(first, end).map((r) => ({ key: '', text: r.slice(column).trim() })), marked: at - first };
+}
+
+export function dialogIn(rows: string[], box: boolean): Dialog | null {
+  const [numbers, plain] = [numbersIn(rows), box ? null : plainIn(rows)];
+  const found = plain && plain.first > (numbers?.first ?? -1) ? plain : numbers;
+  if (!found) return null;
+  const { first, choices, marked } = found;
+  const ready = marked >= 0 && !box;
   for (const c of choices) c.text = c.text.replace(/\s*\((?:shift\+tab|esc)\)/gi, '').replace(/\s*shift\+tab to .*$/, '').trim();
-  if (choices.length < 2) return null;
   let above = first - 1;
   while (above >= 0 && !rows[above]!.trim()) above--;
   let top = above;
@@ -133,10 +169,10 @@ export function dialogIn(rows: string[], box: boolean): Dialog | null {
   // The question about a workflow ends with a warning on more than one line.
   const all = [...full(between), rows[above]?.trim() ?? ''];
   const warns = all.findIndex((r) => /^Dynamic workflows can /.test(r));
-  if (warns >= 0) return { title: head[0] ?? '', about: head.slice(1), notes: [all.slice(warns).join(' ')], question: '', choices, ready: marked && !box };
+  if (warns >= 0) return { title: head[0] ?? '', about: head.slice(1), notes: [all.slice(warns).join(' ')], question: '', choices, marked, ready };
   return {
     title: head[0] ?? '', about: head.slice(1), notes: cuts.length ? full(between.slice(cuts.at(-1)! + 1)) : [],
-    question: rows[above]?.trim() ?? '', choices, ready: marked && !box,
+    question: rows[above]?.trim() ?? '', choices, marked, ready,
   };
 }
 
@@ -173,8 +209,15 @@ function typedIn(term: Terminal, from: number, to: number, which: 'sure' | 'all'
 
 const WORKING = /^[^\w\s❯>●⏺⎿─│└╭╰/+-]\s(\S[^()]*…)(?:\s+\((.*)\))?\s*$/;
 
+/** Lines with the same sign before them, but without the dots. */
+const RETRY = /^[^\w\s❯>●⏺⎿─│└╭╰/+-]\s(\S.* · retrying\b.*?)\s*$/;
+const WAITS = /^[^\w\s❯>●⏺⎿─│└╭╰/+-]\s(Waiting for \d.* to finish)\b/;
+const STILL = /^[^\w\s❯>●⏺⎿─│└╭╰/+-]\s\S.* · done .*? · (\S.* still running)\b/;
+
 function workingIn(rows: string[]): string | null {
   for (const row of rows.toReversed()) {
+    const again = RETRY.exec(row);
+    if (again) return again[1]!;
     const found = WORKING.exec(row);
     // One hook is Armstrong's own. It says nothing about the work. With yours too, Claude says “hooks”.
     const about = found?.[2]?.split('·').map((p) => p.trim()).filter((p) => p && !/^(esc to interrupt|running \w+ hook)$/.test(p)).join(' · ');
@@ -182,6 +225,26 @@ function workingIn(rows: string[]): string | null {
   }
   return null;
 }
+
+/** The last command that is shown with what it is for above it. How long it runs stands after one or the other. */
+function runningIn(rows: string[]): Running | null {
+  const at = rows.findLastIndex((r) => /^\s*⎿\s+\$ \S/.test(r));
+  const label = /^(?:\S\s)?\s*(\S.*?)(?: · (\d[\dhms ]*s))?…?\s*$/.exec(rows[at - 1] ?? '');
+  if (at < 1 || !label || /^(Ran|Did not run|No result recorded) /.test(label[1]!)) return null;
+  let end = at + 1;
+  while (rows[end]?.trim() && /^\s{4}/.test(rows[end]!) && !rows[end]!.includes('⎿')) end++;
+  const all = rows.slice(at, end).map((r) => r.trim()).join(' ').replace(/^⎿\s+\$ /, '').replace(/\s\([^()]*to run in background\)$/, '');
+  const count = /\s\((\d[\dhms ]*s(?: · [^()]*)?)\)$/.exec(all);
+  return { label: label[1]!, command: count ? all.slice(0, count.index) : all, got: count?.[1] ?? label[2] ?? '' };
+}
+
+/** The rows below the mode, one for each helper. In a terminal that Claude does not know, its circle is "( )". Workflows have rows there too, with a bar, and those are drawn from their files. */
+const helpersIn = (rows: string[]): Helper[] =>
+  rows.flatMap((r) => {
+    const [kind, ...rest] = /^\s*(?:[●◯○⏺◉]|\([ *]\))\s+(\S.*?)\s*$/.exec(r)?.[1]?.split(/\s{2,}/) ?? [];
+    if (!kind || !rest.length || /[▱▰]/.test(r)) return [];
+    return [{ kind, about: rest.length > 1 ? rest[0]! : '', got: rest.at(-1)! }];
+  });
 
 const rowsOf = (term: Terminal): string[] =>
   Array.from({ length: term.rows }, (_, i) => term.buffer.active.getLine(term.buffer.active.baseY + i)?.translateToString(true) ?? '');
@@ -210,6 +273,8 @@ export function look(term: Terminal): Look {
   const seen: Look = { ...NOTHING, empty: false, ask: dialogIn(box ? rows.slice(0, box.top) : rows, !!box) };
   const header = rows.findIndex((r) => r.includes('Claude Code v'));
   seen.model = /[\s█▀▘▝]{2}([A-Z][a-z]+ \d[\d.]*)/.exec(rows[header + 1] ?? '')?.[1] ?? null;
+  // It stands above a question too.
+  if (seen.ask) seen.running = runningIn(rows);
   if (!box) return seen;
   const above = rows[box.top - 1] ?? '';
   const below = rows[box.end + 1] ?? '';
@@ -220,7 +285,15 @@ export function look(term: Terminal): Look {
   seen.side = side && { focused: side.focused, answering: side.answering };
   // Its line about the work stands above a side chat that is a frame.
   const top = side && side.col === null ? side.top : box.top;
-  seen.working = workingIn(rows.slice(Math.max(0, top - 16), top)) ?? (/to interrupt/.test(below) ? '' : null);
+  const last = rows.slice(Math.max(0, top - 16), top);
+  seen.working = workingIn(last) ?? (/to interrupt/.test(below) ? '' : null);
+  if (seen.working !== null) seen.running = runningIn(rows.slice(0, top));
+  else {
+    const says = (what: RegExp) => what.exec(rows.slice(0, top).findLast((r) => WAITS.test(r) || / · done /.test(r)) ?? '')?.[1] ?? '';
+    seen.waits = says(WAITS);
+    seen.still = says(STILL);
+  }
+  seen.helpers = helpersIn(rows.slice(box.end + 2));
   seen.mode = /(?:⏸|⏵+)\s*(.+?) on\b/.exec(below)?.[1] ?? '';
   seen.effort = /(\w+) · \/effort/.exec(above)?.[1] ?? null;
   // Claude's own notes stand at the right above its box, and after the mode below it.

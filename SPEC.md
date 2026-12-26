@@ -141,10 +141,18 @@ the title, switch between the two, and what you typed goes along. Three things a
 |---|---|
 | Claude's conversation file | Everything that was said and done. It has the last word, but it is a little late |
 | Claude's hooks | What it says and does at this moment, and its questions |
-| The picture in its terminal | If it is working, the mode, its own choices for a question, its notes, and what is typed in its box |
+| The picture in its terminal | If it is working and at what, the mode, its own words and choices for a question, its notes, what it waits for, its helpers, and what is typed in its box |
 
+- **The words are the terminal's**, letter for letter, and Reading adds none of its own. Claude's file does not have most of
+  these sentences: Claude makes them while it draws. So `src-tauri/src/claude/words.rs` makes the same ones from what the file
+  does have, and the names of the steps ("Ran", "Update", "Fetch") are in `src/Reading.tsx`. What is in no file, such as
+  "retrying in 1s · attempt 1/10", is read from the picture (`src/claude.ts`).
+  - Left out are Claude's hints about its keys, its counts of steps ("1 shell command"), and the word it makes up for the
+    end of a turn ("Baked for"). When Claude draws several steps as one line, Reading has a line for each.
+  - `test/words.mjs` is a conversation with all these sentences. `npm run test:words` opens it in the real Claude,
+    without an account or the internet, and compares its terminal with Reading. **Run it when Claude has a new version.**
 - **Nothing is hidden without a sign.** A tool that Armstrong does not know gets a line too, with all it was given and
-  gave back. A screen that only Claude can draw is shown as Claude draws it: the terminal comes forward when
+  gave back. Only the four that the terminal does not show either have none: ToolSearch, Yield, ReadNotifications and ListAgents. A screen that only Claude can draw is shown as Claude draws it: the terminal comes forward when
   Claude's box goes away, and the reading view comes back with the box. Notes that Claude hides are not shown here either.
 - **Everything that folds starts closed.** There is no button to open all of it; for that there is the terminal.
 - **Sending.** Your text is typed into Claude's own box, in pieces of at most 240 letters, because Claude shows a
@@ -152,7 +160,8 @@ the title, switch between the two, and what you typed goes along. Three things a
   meanwhile waits for that. Claude's box is emptied first: what was in it comes to yours.
 - **Questions.** Claude tells a hook what it wants to do, and shows its own dialog at the same time. Your choice is
   pressed in that dialog, so it is always one of Claude's own. The first answer counts, also one given in the
-  terminal. No in your own words is Claude's No, and then your words as a message. The answers to a set of
+  terminal. Some of Claude's questions have no numbers, such as the one of auto mode when it cannot check something. There
+  the arrows go to your choice, and Enter is only pressed once Claude has marked it. No in your own words is Claude's No, and then your words as a message. The answers to a set of
   questions go back through the hook. An Enter within 0.7 seconds after a question comes up does not answer it: it was meant for your message.
 - **A `/` in the middle of a message**, after a space, lists the commands too, as Claude does. The one you pick is put there,
   as a word of the message. A path such as `/usr/bin` is not taken for one, and a whole name needs nothing more: Enter sends.
@@ -247,7 +256,7 @@ Claude's workflows: a script that starts many agents, in phases. Which ones ther
 - **At the end** Claude writes one file with everything, also when you stop or pause it. For both it says "killed". Only
   its notice in words tells a pause from a stop.
 - **After a pause** the run keeps its name and its folder, but is a new task. So the last file only counts when it names the
-  task that was started last. The line of the first start then says that it goes on below.
+  task that was started last. The line of the first start then only says how that part ended.
 - **When Claude is closed**, its workflows end, and it writes nothing. So a workflow only counts as running while the Claude
   that runs in the tab is older than the workflow.
 - **On the box.** The panel always has the same height, and the end of the conversation moves up with it. A question of
@@ -444,8 +453,8 @@ off the screen, twice, with a stand-in for Claude, and uses it: tabs, titles, re
 dragging, Save Selection, the closing question, a second window, and everything coming back. At the same time it
 does this with a second Armstrong for the reading view, where the stand-in has a screen, a file and hooks like Claude's:
 sending, steps, questions, plans, the lists, Claude's own screens, long conversations, Recite, workflows, and the side chat, which
-the stand-in draws in both of Claude's ways. It also checks
-that nothing keeps running. `test/sessions.mjs` compares our list with Claude's own SDK: no differences in 116
+the stand-in draws in both of Claude's ways. The stand-in also writes the conversation of `test/words.mjs`, and every sentence of it has
+to be in Reading. It also checks that nothing keeps running. `test/sessions.mjs` compares our list with Claude's own SDK: no differences in 116
 folders on this computer.
 
 **By hand, with real Claude Code 2.1.345 on Windows:** a new line and Chinese letters, a real reply,
@@ -467,6 +476,12 @@ delete the readme" in a project that always allows `rm`, stopping it, and killin
 conversation's file stayed the same, byte for byte, and the sessions list had nothing new. In a conversation of 150,000
 tokens, with Opus 5.5, it took 8 seconds, and all but 1,400 tokens came from Claude's cache. Claude's voice feature was tried with a
 real microphone for 25 seconds, out of sight and started in the same way, but not yet with the Record button itself.
+
+**With real Claude Code 2.1.358 on Windows**, for the words of the terminal: `npm run test:words` found the same words
+in the terminal and in Reading, in 66 cases. What happens while Claude works was tried in Armstrong with the real Claude and a pretend
+server: a command that counts, two helpers, a workflow, trying again after an error, a command left running, a question with a
+yes and with a no, an edit, and stopping. Auto mode's own question was read from a recording of the real terminal, and answered with the
+stand-in. Not seen in a real conversation yet, only in the made one: failed hooks, notes from an editor, and saved memories.
 
 **By hand, with real Claude Code 2.1.353 on Windows, in full screen**, for the side chat: a question that read a file, a
 question that went on from the one before ("Teal"), messages after it, `/btw` from the box while Claude wrote a story,

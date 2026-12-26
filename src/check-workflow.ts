@@ -28,12 +28,12 @@ export async function flowing(done: (what: string) => void, { area, talk, say, u
   await say('flow ask');
   await until('its question', () => all('.box .row').length === 3 && text(on('.list-note')).includes('can use a lot of tokens'));
   const asks = text(on('.box .list'));
-  must(asks.includes('Claude wants to run a workflow') && asks.includes('Counts the fruit') && all('.box .phases li').map(text).join() === '1Lookone agent per fruit,2Sum up', 'It should say what the workflow is for, and its phases');
+  must(asks.includes('Run a dynamic workflow?') && asks.includes('Counts the fruit') && all('.box .phases li').map(text).join() === '1Lookone agent per fruit,2Sum up', 'It should say what the workflow is for, and its phases');
   must(text(on('.list-note')).endsWith('disable dynamic workflows in /config.') && all('.list-note').length === 1, 'Claude’s warning should be there once, and whole');
   hit(area(), '1');
-  await until('the workflow', () => row() && line('Running the workflow').includes('count-fruit') && line('Running the workflow').includes('1 of 2 agents'), 15_000);
+  await until('the workflow', () => row() && /^Workflow Counts the fruit ?count-fruit 1\/2 · \d+s$/.test(line('Workflow')), 15_000);
   await until('Claude to be done', idle);
-  await until('what it waits for', () => text(on('.talk .busy')) === 'Waiting for 1 workflow to finish');
+  await until('what it waits for', () => text(on('.talk .busy')) === 'Waiting for 1 dynamic workflow to finish');
   must(!on('.wf'), 'It should start closed');
   done('asks about a workflow with its phases, and shows on one line how it goes');
 
@@ -57,16 +57,16 @@ export async function flowing(done: (what: string) => void, { area, talk, say, u
   await say('go on', 'Going on.');
   await until('the next phase', () => phases() === 'done|Look2 of 2 doing|Sum up0 of 1' && agents() === 'doing|sum', 15_000);
   await say('go on', 'Going on.');
-  await until('its end', () => line('Ran the workflow').includes('3 agents') && line('Workflow finished').includes('count-fruit') && text(on('.talk')).includes('The workflow is done.'), 15_000);
-  must(line('Ran the workflow').includes('3.6k tokens') && !line('Running the workflow') && !text(on('.talk')).includes('task-notification'), 'The line should have the totals');
+  await until('its end', () => /^Workflow Counts the fruit ?count-fruit Completed in \d+s · 3 agents · 3\.6k tokens$/.test(line('Workflow')) && line('Dynamic workflow') === 'Dynamic workflow "Counts the fruit" completed · 8s' && text(on('.talk')).includes('The workflow is done.'), 15_000);
+  must(!text(on('.talk')).includes('task-notification'), 'The notice itself should not be there');
   await until('Claude to be done', idle);
   must(phases() === 'done|Look2 of 2 done|Sum up1 of 1' && !on('.talk .busy'), 'All of it should be green');
   hit(area(), 'Escape');
   await until('it closed, with its row', () => !on('.wf') && !row());
   must(talk().seen.working === null, 'Claude hears nothing of that');
-  all('.talk .step summary').findLast((e) => text(e).startsWith('Workflow finished'))!.click();
+  all('.talk .step summary').findLast((e) => text(e).startsWith('Dynamic workflow'))!.click();
   await until('what came out of it', () => all('.talk .step .prose').some((p) => text(p).trim() === 'There are two kinds.'));
-  all('.talk .step summary').findLast((e) => text(e).startsWith('Ran the workflow'))!.click();
+  all('.talk .step summary').findLast((e) => text(e).startsWith('Workflow'))!.click();
   await until('the panel of one that is over', () => on('.wf') && row());
   row()!.click();
   await until('it closed again', () => !on('.wf') && !row());

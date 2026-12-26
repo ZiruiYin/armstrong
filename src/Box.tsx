@@ -9,7 +9,7 @@ import { RECITE_KEY, useRecite, type Recite } from './recite';
 import { SIDE_KEY, useSide } from './side';
 import { isLong, isNotice, useDraft, useTalk, type Ask, type Chip, type Choosing, type Talk } from './talk';
 import { flash, Icon } from './ui';
-import { FlowRows, Phases } from './Workflow';
+import { FlowRows, HelperRows, Phases } from './Workflow';
 
 /* Where you type to Claude. Lists open above the words, inside the box, so the words never move. Commands come
    from Claude's own list, and Claude's own questions are answered here too. */
@@ -165,7 +165,7 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
       });
     }
     const choices = seen.ask?.choices ?? (late === a.id && !talk.shows(a) ? [{ key: '1', text: 'Yes' }, { key: '3', text: 'No' }] : []);
-    return choices.map((c) => ({ id: c.key, name: c.text, pick: () => (IN_WORDS.test(c.text) ? el.current?.focus() : void talk.pick(a, c.key, c.text)) }));
+    return choices.map((c, i) => ({ id: c.key || `${i}`, name: c.text, pick: () => (IN_WORDS.test(c.text) ? el.current?.focus() : void talk.pick(a, c.key, c.text)) }));
   };
   const answerInWords = () => {
     if (!ask) return;
@@ -453,7 +453,7 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
     <section ref={sheet} className={`box${shell ? ' shell' : ''}${over ? ' over' : ''}`} aria-label="Message to Claude" onFocus={() => { recite.here = side.here = false; }} onMouseDown={(e) => e.target !== el.current && !(e.target as Element).closest('.ask-code, .ask-diff, .wf dd') && e.preventDefault()}>
       {list && (
         <div className="list" ref={shown}>
-          {ask ? <AskHead ask={ask} talk={talk} asking={asking} picks={picks} goTo={(i) => setForm({ ...picks, at: i })} option={question?.options[sel]} /> : list.head && <div className="list-head">{list.head}</div>}
+          {ask ? <AskHead ask={ask} talk={talk} late={late === ask.id} asking={asking} picks={picks} goTo={(i) => setForm({ ...picks, at: i })} option={question?.options[sel]} /> : list.head && <div className="list-head">{list.head}</div>}
           {list.rows.length ? (
             <div className="rows" role="listbox" id="box-list" aria-label={ask ? 'Answers' : list.head ?? 'Choices'}>
               {list.rows.map((r, i) => {
@@ -473,8 +473,9 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
         </div>
       )}
       <FlowRows talk={talk} hidden={!!ask} onDone={() => el.current?.focus()} />
+      <HelperRows talk={talk} />
       {next.map((w, i) => (
-        <div key={i} className="queue"><span>Goes next</span><span>{w.text}</span>{i === next.length - 1 && <button className="x" aria-label="Take it back into the box" title={next.length > 1 ? 'Take these back into the box (↑)' : 'Take it back into the box (↑)'} onClick={() => talk.recall()}><Icon name="close" size={12} /></button>}</div>
+        <div key={i} className="queue"><span>Queued</span><span>{w.text}</span>{i === next.length - 1 && <button className="x" aria-label="Take it back into the box" title={next.length > 1 ? 'Take these back into the box (↑)' : 'Take it back into the box (↑)'} onClick={() => talk.recall()}><Icon name="close" size={12} /></button>}</div>
       ))}
       {chips.length > 0 && (
         <div className="chips">
@@ -535,12 +536,14 @@ function Mirror({ text, shell, menu, ghost }: { text: string; shell: boolean; me
 
 /* ---------- What Claude asks, above the answers ---------- */
 
+/** Only when the question cannot be read in its terminal. */
 const WANTS: Record<string, string> = {
   run: 'Claude wants to run a command', edit: 'Claude wants to edit a file', write: 'Claude wants to write a file', read: 'Claude wants to read a file', page: 'Claude wants to read a page',
   web: 'Claude wants to search the web', plan: 'Claude has a plan', skill: 'Claude wants to use a skill', flow: 'Claude wants to run a workflow',
 };
 
-function AskHead({ ask, talk, asking, picks, goTo, option }: { ask: Ask; talk: Talk; asking: Choosing[] | null; picks: Form; goTo: (at: number) => void; option: Choosing['options'][number] | undefined }) {
+function AskHead({ ask, talk, late, asking, picks, goTo, option }: { ask: Ask; talk: Talk; late: boolean; asking: Choosing[] | null; picks: Form; goTo: (at: number) => void; option: Choosing['options'][number] | undefined }) {
+  const titled = useRef({ id: 0, title: '' });
   if (asking) {
     const q = asking[picks.at]!;
     return (
@@ -551,9 +554,10 @@ function AskHead({ ask, talk, asking, picks, goTo, option }: { ask: Ask; talk: T
       </>
     );
   }
-  // Claude's own words, once its terminal has drawn them.
+  // Claude's own words, once its terminal has drawn them. They stay for the moment between your answer and what comes of it.
   const { step, helper } = ask;
   const dialog = talk.seen.ask;
+  if (dialog?.title) titled.current = { id: ask.id, title: dialog.title };
   const diff = step.given.find((b) => b.as === 'diff');
   const file = ['edit', 'write', 'read'].includes(step.act);
   const code = step.given.find((b) => b.as === 'text');
@@ -561,14 +565,20 @@ function AskHead({ ask, talk, asking, picks, goTo, option }: { ask: Ask; talk: T
   // Its second answer shows the script in the place of the phases, and then the phases again.
   const raw = !phases || !!dialog?.choices.some((c) => /^View workflow summary/.test(c.text));
   const flow = step.act === 'flow';
+  // Whatever else it says there. The command, its use and the file are drawn below or beside it already.
+  const bare = (t: string) => t.replace(/\s+/g, '');
+  const known = bare([step.target, step.about, code?.text, dialog?.title].join('\n'));
+  const more = flow || step.act === 'plan' ? [] : (dialog?.about ?? []).filter((t) => !known.includes(bare(t)));
+  const title = dialog?.title || (titled.current.id === ask.id && titled.current.title) || (late ? WANTS[step.act] ?? `Claude wants to use ${step.tool.replaceAll('_', ' ')}` : '\u00a0');
   const about = [helper && (helper === 'workflow-subagent' ? 'An agent of the workflow' : `${helper}, a helper`), flow ? step.about || step.target : step.act === 'run' || step.act === 'mcp' ? step.about : ''].filter(Boolean).join('. ');
   return (
     <>
-      <div className="list-head"><strong>{WANTS[step.act] ?? `Claude wants to use ${step.tool.replaceAll('_', ' ')}`}</strong><span>{about}</span></div>
+      <div className="list-head"><strong>{title}</strong><span>{about}</span></div>
       {step.act !== 'plan' && !flow && step.target && !(code && !file) && <pre className="ask-code">{step.target}</pre>}
       {diff && <div className="ask-diff"><Diff parts={diff.parts} file={step.target} /></div>}
       {flow && !raw && phases && <Phases list={phases.list} />}
       {code && (!flow || raw) && <div className="ask-diff"><pre className="plain">{code.text}</pre></div>}
+      {more.length > 0 && <p className="list-note lines">{more.join('\n')}</p>}
       {dialog?.notes.map((n) => <p key={n} className="list-note">{n}</p>)}
       {dialog?.question && <p className="list-note">{dialog.question}</p>}
     </>

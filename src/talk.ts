@@ -25,12 +25,13 @@ export type Body =
   | { as: 'phases'; list: Phase[] }
   | { as: 'flow'; run: string; task: string; home: string; name: string; about: string; phases: Phase[] };
 
-export interface Step { kind: 'step'; id: string; act: string; tool: string; target: string; about: string; given: Body[] }
-export interface Done { kind: 'done'; id: string; bad: boolean; refused: boolean; short: string; body: Body[] }
+export interface Step { kind: 'step'; id: string; act: string; tool: string; target: string; about: string; no: string; wrong: string; given: Body[] }
+export interface Done { kind: 'done'; id: string; bad: boolean; refused: '' | 'you' | 'rule'; began: boolean; short: string; why: string; body: Body[] }
 export type Piece =
   | { kind: 'you'; said: Said[]; pictures: Body[] }
   | { kind: 'command' | 'shell' | 'say' | 'wait'; text: string }
-  | { kind: 'think' | 'cut' | 'note' | 'trouble' | 'recap'; text: string }
+  | { kind: 'think'; text: string; since: string }
+  | { kind: 'cut' | 'note' | 'trouble' | 'recap'; text: string }
   | { kind: 'commandSaid' | 'shellSaid'; text: string; bad: boolean }
   | { kind: 'next'; text: string | null }
   | { kind: 'time'; ms: number }
@@ -61,7 +62,8 @@ export type Item = Base & (
   | { kind: 'you'; said: Said[]; pictures: (Body | { as: 'shown'; url: string | null; name: string })[] }
   | { kind: 'command' | 'shell'; text: string; answer?: { text: string; bad: boolean } }
   | { kind: 'say'; text: string; id?: string; parts?: string[] }
-  | { kind: 'think' | 'cut' | 'note' | 'trouble' | 'recap'; text: string }
+  | { kind: 'think'; text: string; since: string }
+  | { kind: 'cut' | 'note' | 'trouble' | 'recap'; text: string }
   | { kind: 'time'; ms: number }
   | { kind: 'link'; name: string; url: string }
   | (Step & { done?: Done })
@@ -89,7 +91,7 @@ const bare = (text: string): string => text.replace(/\[(?:Image|Pasted text) #\d
 const wordsOf = (said: Said[]): string => said.map((s) => s.text).join('\n');
 
 /** What waits because Claude Code itself put it there. Its terminal does not show that either. */
-export const isNotice = (text: string): boolean => text.startsWith('<task-notification') || text.startsWith('Resume the paused workflow by calling: Workflow(');
+export const isNotice = (text: string): boolean => /^(<task-notification|Resume the paused workflow by calling: Workflow\(|Another Claude session sent a message:)/.test(text);
 
 /** Pieces this long reach Claude as typed text. A longer one would be marked as pasted. */
 const PIECE = 240;
@@ -498,6 +500,8 @@ export class Talk {
     if (!screen) return;
     const before = this.seen;
     const now = look(screen.term);
+    // A question of Claude's takes the place of the rows below its box. They go on meanwhile.
+    if (!now.box && this.asks.length) now.helpers = before.helpers;
     // In a screen that is half drawn, the line about the work may be missing. Only a moment later it is true.
     if (before.working === null || now.working !== null) this.rest = 0;
     else if (Date.now() - (this.rest ||= Date.now()) < 120) {
@@ -894,9 +898,19 @@ export class Talk {
       return !!dialog?.ready && dialog.choices.some((c) => c.key === key && c.text === text);
     };
     const open = () => this.asks.some((a) => a.id === ask.id);
+    /** Which one is marked now. */
+    const at = () => { const dialog = this.screen && look(this.screen.term).ask; return dialog?.choices[dialog.marked]?.text; };
+    const press = async (screen: Screen) => {
+      if (key) return screen.write(key);
+      // Without numbers: go to it, and only then Enter.
+      const dialog = look(screen.term).ask!;
+      const steps = dialog.choices.findIndex((c) => c.text === text) - dialog.marked;
+      if (steps) await screen.write((steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(steps)));
+      if (await this.until(() => at() === text, 1000)) await screen.write('\r');
+    };
     for (let tries = 0; tries < 3 && open(); tries++) {
       if (!(await this.until(there, 1500))) break;
-      await this.screen!.write(key);
+      await press(this.screen!);
       if (await this.until(() => !open() || !there(), 1200)) return;
     }
     // Its terminal shows something else. Yes and no can be said without it.

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { flowOf, type Agent, type Flows, type FlowState, type Phase, type Run } from './flows';
+import { flowOf, type Agent, type Flows, type Phase, type Run } from './flows';
 import { lengthOf, Part } from './Reading';
 import type { Item, Talk } from './talk';
 import { Icon } from './ui';
@@ -22,24 +22,24 @@ function useSeconds(runs: boolean): void {
 const many = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
 const agentsOf = (n: number): string => `${n} agent${n === 1 ? '' : 's'}`;
 
-/** "7 of 17 agents, 3 h 28 min", and once it is over "34 agents, 4 h 46 min, 4.9M tokens". */
+/** As Claude's terminal says it: "7/17 · 3h 28m 5s", and once it is over "Completed in 3h 28m 5s · 17 agents · 4.9M tokens". */
 function count(flows: Flows, run: Run): string {
   const state = flows.stateOf(run);
   const data = flows.dataOf(run);
   const ms = flows.lengthOf(run);
   const all = data?.agents ?? [];
   const over = all.filter((a) => a.state === 'done' || a.state === 'failed').length;
+  const tokens = data?.tokens ? `${many(data.tokens)} tokens` : '';
+  const done = state === 'done';
   return [
-    state === 'failed' || state === 'stopped' || state === 'paused' ? state : '',
-    all.length && (over < all.length ? `${over} of ${agentsOf(all.length)}` : state === 'doing' ? `${over} of ${agentsOf(over)}` : agentsOf(over)),
-    ms !== null && lengthOf(ms),
-    state !== 'doing' && !!data?.tokens && `${many(data.tokens)} tokens`,
-  ].filter(Boolean).join(', ');
+    done ? ms !== null && `Completed in ${lengthOf(ms)}` : state !== 'doing' && state,
+    all.length > 0 && (done ? agentsOf(over) : `${over}/${all.length}`),
+    !done && ms !== null && lengthOf(ms),
+    state !== 'doing' && tokens,
+  ].filter(Boolean).join(' · ');
 }
 
 /* ---------- In the conversation ---------- */
-
-const VERBS: Record<FlowState, string> = { doing: 'Running the workflow', done: 'Ran the workflow', failed: 'Ran the workflow', stopped: 'Stopped the workflow', paused: 'Paused the workflow' };
 
 /** Where it was started. A click opens the panel, also long after. */
 export function FlowLine({ talk, item }: { talk: Talk; item: Did }) {
@@ -56,33 +56,25 @@ export function FlowLine({ talk, item }: { talk: Talk; item: Did }) {
     <details className={`step${state === 'failed' ? ' bad' : ''}`} open={here && flows.open === body.run}>
       <summary onClick={(e) => { e.preventDefault(); if (run) flows.toggle(run.run); }}>
         {state === 'doing' ? <span className="moon" /> : <Icon name="branch" />}
-        <span className="verb">{VERBS[state]}</span>
-        <span className="what" title={body.about}>{body.name || item.target}{body.about && <small>{body.about}</small>}</span>
-        <span className="got">{here ? count(flows, run) : 'goes on below'}</span>
+        <span className="verb">Workflow</span>
+        <span className="what" title={body.about}>{body.about || body.name || item.target}{body.about && body.name && <small>{body.name}</small>}</span>
+        <span className="got">{here ? count(flows, run) : state}</span>
         <span className="arrow"><Icon name="chevron" size={12} /></span>
       </summary>
     </details>
   );
 }
 
-const ENDS: Record<string, string> = { done: 'Workflow finished', failed: 'Workflow failed', stopped: 'Workflow stopped', paused: 'Workflow paused' };
-
 /** Where Claude goes on because of it, with what came out of it. */
-export function FlowEnd({ talk, item, source }: { talk: Talk; item: Did; source: string }) {
+export function FlowEnd({ item, source }: { item: Did; source: string }) {
   const [open, setOpen] = useState(false);
-  const { flows } = talk;
-  const body = flowOf(item.given);
-  const run = flows.runs.find((r) => r.run === body?.run);
-  // After a pause, the time is that of the start that came after it.
-  const ms = run && run.task === body?.task ? flows.lengthOf(run) : null;
   const all = item.done?.body ?? [];
   return (
-    <details className={`step${item.done?.bad ? ' bad' : ''}${all.length ? '' : ' bare'}`} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className={`step told${item.done?.bad ? ' bad' : ''}${all.length ? '' : ' bare'}`} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary onClick={(e) => !all.length && e.preventDefault()}>
         <Icon name="branch" />
-        <span className="verb">{ENDS[item.tool] ?? ENDS.done}</span>
-        <span className="what" title={item.target}>{run?.name || item.target}</span>
-        <span className="got">{ms !== null && lengthOf(ms)}</span>
+        <span className="what" title={item.target}>{item.target}</span>
+        <span className="got" />
         <span className="arrow"><Icon name="chevron" size={12} /></span>
       </summary>
       {open && all.map((b, i) => <Part key={i} body={b} file="" source={source} />)}
@@ -96,6 +88,11 @@ export const Phases = ({ list }: { list: Phase[] }) => (
 );
 
 /* ---------- On the box ---------- */
+
+/** One row for each helper that works in the background, as in Claude's terminal. */
+export const HelperRows = ({ talk }: { talk: Talk }) => talk.seen.helpers.map((h, i) => (
+  <div key={i} className="queue helper"><span className="moon" /><b title={h.about || h.kind}>{h.about || h.kind}</b>{h.about && <span className="num">{h.kind}</span>}<span className="num last">{h.got}</span></div>
+));
 
 /** One row for each that runs, and above the one you opened, its panel. A question of Claude's takes the place of that. */
 export function FlowRows({ talk, hidden, onDone }: { talk: Talk; hidden: boolean; onDone: () => void }) {

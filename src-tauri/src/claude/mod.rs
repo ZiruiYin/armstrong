@@ -11,6 +11,7 @@ pub mod sessions;
 pub mod skills_folder;
 pub mod start;
 pub mod talk;
+mod words;
 pub mod workflows;
 
 use std::env;

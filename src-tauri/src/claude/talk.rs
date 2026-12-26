@@ -1,8 +1,10 @@
 //! What was said and done in a conversation. Claude writes it down in its own words and shapes; here it
 //! becomes the few kinds of pieces that the screen can draw. The file has the whole truth, a little
-//! late. What Claude reports while it works (see `hooks.rs`) comes at once, in the same pieces.
+//! late. What Claude reports while it works (see `hooks.rs`) comes at once, in the same pieces. Where Claude's
+//! terminal has a sentence for something, that sentence is used (see `words.rs`).
 
 use super::sessions;
+use super::words::{self, Told};
 use super::workflows::{self, Phase};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -74,10 +76,14 @@ pub enum Piece {
     Shell { text: String },
     ShellSaid { text: String, bad: bool },
     Say { text: String },
-    Think { text: String },
-    /// Something Claude does, and what came of it.
-    Step { id: String, act: &'static str, tool: String, target: String, about: String, given: Vec<Body> },
-    Done { id: String, bad: bool, refused: bool, short: String, body: Vec<Body> },
+    /// `since`: the time on the line before it.
+    Think { text: String, since: String },
+    /// Something Claude does, and what came of it. `no` and `wrong` are what the terminal says about this one when
+    /// you say no and when it fails. Empty: what `Done` says. A `told` one is a whole sentence, with a sign as its tool.
+    Step { id: String, act: &'static str, tool: String, target: String, about: String, no: String, wrong: String, given: Vec<Body> },
+    /// `refused`: by "you", by a "rule", or not. `began`: it was stopped after it began. `why` stands on a line of its
+    /// own below.
+    Done { id: String, bad: bool, refused: &'static str, began: bool, short: String, why: String, body: Vec<Body> },
     /// A message that waits its turn, and one that does not wait any more.
     Wait { text: String },
     Next { text: Option<String> },
@@ -167,6 +173,7 @@ fn between(path: &Path, from: u64, to: u64, whole: bool) -> Part {
     let mut line = Vec::new();
     let mut first = !whole;
     let mut chain = Chain::default();
+    let mut before: Option<String> = None;
     while matches!(reader.read_until(b'\n', &mut line), Ok(n) if n > 0) && line.ends_with(b"\n") {
         let begins = at;
         at += line.len() as u64;
@@ -179,7 +186,15 @@ fn between(path: &Path, from: u64, to: u64, whole: bool) -> Part {
             if let Some(model) = value["message"]["model"].as_str().filter(|_| value["isSidechain"] != true).and_then(model_name) {
                 part.model = Some(model);
             }
-            let found = pieces(&value, begins);
+            let mut found = pieces(&value, begins);
+            for piece in &mut found {
+                if let Piece::Think { since, .. } = piece {
+                    *since = before.clone().unwrap_or_else(|| time_before(path, begins));
+                }
+            }
+            if value["uuid"].is_string() && value["isSidechain"] != true {
+                before = value["timestamp"].as_str().map(str::to_string);
+            }
             let yours = found.iter().any(Piece::is_yours);
             // A note of Claude Code's own may stand before a command, and go on from that earlier line.
             if (yours || value["isMeta"] == true) && let Some(to) = chain.taken_back(str_of(&value, "parentUuid"), path, part.from) {
@@ -193,6 +208,21 @@ fn between(path: &Path, from: u64, to: u64, whole: bool) -> Part {
         line.clear();
     }
     part
+}
+
+/// The time on the last line before this place.
+fn time_before(path: &Path, begins: u64) -> String {
+    let from = begins.saturating_sub(1 << 20);
+    let mut part = Vec::new();
+    let read = File::open(path).and_then(|mut file| {
+        file.seek(SeekFrom::Start(from))?;
+        file.take(begins - from).read_to_end(&mut part)
+    });
+    let time = |line: &[u8]| {
+        let value: Value = serde_json::from_slice(line).ok().filter(|_| matters(line))?;
+        value["timestamp"].as_str().filter(|_| value["uuid"].is_string() && value["isSidechain"] != true).map(str::to_string)
+    };
+    read.ok().and_then(|_| part.split(|b| *b == b'\n').rev().find_map(time)).unwrap_or_default()
 }
 
 /// Every line says which one it goes on from. When your words go on from an earlier line than the last,
@@ -309,10 +339,10 @@ fn pieces(line: &Value, at: u64) -> Vec<Piece> {
     match line["type"].as_str() {
         Some("assistant") => from_claude(line, content),
         Some("user") if line["isCompactSummary"] == true => vec![Piece::Cut { text: text_of(content) }],
-        Some("user") if line["isMeta"] == true => vec![],
+        Some("user") if line["isMeta"] == true => words::message_from(&line["origin"]).map(|t| told(t, at)).unwrap_or_default(),
         Some("user") => from_you(line, content, at),
         Some("system") => from_system(line),
-        Some("attachment") => attached(&line["attachment"], at),
+        Some("attachment") => attached(line, at),
         Some("queue-operation") => queued(line),
         Some("pr-link") => pull_request(line).into_iter().collect(),
         _ => vec![],
@@ -335,11 +365,11 @@ fn from_claude(line: &Value, content: &Value) -> Vec<Piece> {
             Some("thinking") => {
                 let text = block["thinking"].as_str().unwrap_or_default().trim();
                 if !text.is_empty() {
-                    all.push(Piece::Think { text: text.into() });
+                    all.push(Piece::Think { text: text.into(), since: String::new() });
                 }
             }
-            Some("tool_use" | "server_tool_use") => {
-                all.push(step(str_of(block, "id"), str_of(block, "name"), &block["input"]));
+            Some("tool_use" | "server_tool_use") if !words::is_silent(str_of(block, "name")) => {
+                all.push(step(str_of(block, "id"), str_of(block, "name"), &block["input"], words::cwd_of(line)));
             }
             _ => {}
         }
@@ -358,7 +388,7 @@ fn from_you(line: &Value, content: &Value, at: u64) -> Vec<Piece> {
         if block["type"] != "tool_result" {
             continue;
         }
-        all.push(done(str_of(block, "tool_use_id"), &line["toolUseResult"], &block["content"], block["is_error"] == true, pictures));
+        all.push(done(str_of(block, "tool_use_id"), line, &line["toolUseResult"], &block["content"], block["is_error"] == true, pictures));
     }
     if all.is_empty() {
         let mut inside = Vec::new();
@@ -395,13 +425,35 @@ fn words(text: &str, pictures: Vec<Body>) -> Vec<Piece> {
     if text.starts_with("<task-notification>") {
         return finished_behind(text);
     }
+    // About a step, the step itself says it.
+    if text.starts_with("[Request interrupted by user for tool use") {
+        return vec![];
+    }
     if text.starts_with("[Request interrupted by user") {
-        return vec![Piece::Note { text: "Interrupted".into() }];
+        return vec![Piece::Note { text: words::INTERRUPTED.into() }];
     }
     if (text.is_empty() && pictures.is_empty()) || text.starts_with("<local-command-caveat>") {
         return vec![];
     }
     vec![Piece::You { said: said(text), pictures }]
+}
+
+/// A whole sentence of the terminal's, with what opens from it.
+fn sentence(id: String, told: Told) -> Vec<Piece> {
+    let body = match (told.more.trim().is_empty(), told.words) {
+        (true, _) => vec![],
+        (_, true) => vec![Body::Words { text: limit(told.more) }],
+        _ => vec![Body::Text { text: limit(told.more), code: false, from: None }],
+    };
+    let (no, wrong, about) = Default::default();
+    vec![
+        Piece::Step { id: id.clone(), act: "told", tool: told.icon.into(), target: told.text, about, no, wrong, given: vec![] },
+        Piece::Done { id, bad: told.bad, refused: "", began: false, short: String::new(), why: String::new(), body },
+    ]
+}
+
+fn told(told: Told, at: u64) -> Vec<Piece> {
+    sentence(format!("told-{at}"), told)
 }
 
 /// Something that ran in the background is done.
@@ -411,13 +463,9 @@ fn finished_behind(text: &str) -> Vec<Piece> {
     let status = get("status");
     let result = get("result");
     if get("summary").starts_with("Dynamic workflow ") || text.contains("resumeFromRunId") {
-        return flow_ended(id, get("task-id"), &status, &unescaped(&get("summary")), &result, text);
+        return flow_ended(id, get("task-id"), &status, &words::unescaped(&get("summary")), &result, text);
     }
-    let body = if result.is_empty() { vec![] } else { vec![Body::Words { text: limit(result) }] };
-    vec![
-        Piece::Step { id: id.clone(), act: "behind", tool: String::new(), target: get("summary"), about: String::new(), given: vec![] },
-        Piece::Done { id, bad: matches!(status.as_str(), "failed" | "error"), refused: false, short: status, body },
-    ]
+    sentence(id, words::notice(text))
 }
 
 /// A workflow is over, or was paused. Claude says that only in words.
@@ -432,7 +480,7 @@ fn flow_ended(id: String, task: String, status: &str, summary: &str, result: &st
     let own = text.replace(result, "");
     let run = own.find("wf_").map(|at| own[at..].chars().take_while(|c| c.is_ascii_alphanumeric() || "_-".contains(*c)).collect::<String>()).unwrap_or_default();
     let about = summary.split('"').nth(1).unwrap_or(summary).to_string();
-    let result = unescaped(result);
+    let result = words::unescaped(result);
     let body = if state == "failed" {
         text_body(summary.split_once(" failed: ").map_or(summary, |(_, why)| why), false)
     } else if result.is_empty() {
@@ -440,20 +488,18 @@ fn flow_ended(id: String, task: String, status: &str, summary: &str, result: &st
     } else {
         vec![serde_json::from_str::<Value>(&result).map_or_else(|_| Body::Words { text: limit(result.clone()) }, |v| workflows::result(&v))]
     };
-    let flow = Body::Flow { run, task, home: String::new(), name: String::new(), about: about.clone(), phases: vec![] };
+    let flow = Body::Flow { run, task, home: String::new(), name: String::new(), about, phases: vec![] };
+    let (no, wrong, about) = Default::default();
     vec![
-        Piece::Step { id: id.clone(), act: "flowend", tool: state.into(), target: about, about: String::new(), given: vec![flow] },
-        Piece::Done { id, bad: state == "failed", refused: false, short: String::new(), body },
+        Piece::Step { id: id.clone(), act: "flowend", tool: state.into(), target: words::notice(text).text, about, no, wrong, given: vec![flow] },
+        Piece::Done { id, bad: state == "failed", refused: "", began: false, short: String::new(), why: String::new(), body },
     ]
-}
-
-/// In a notice, these signs are written as a web page has them.
-fn unescaped(text: &str) -> String {
-    text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 
 /// Claude Code says this for you when you let a workflow go on. Its terminal does not show it.
 const GOES_ON: &str = "Resume the paused workflow by calling: Workflow(";
+/// And this, before a message from a helper or from another session.
+const FROM_OTHERS: &str = "Another Claude session sent a message:";
 
 /// Long texts that were pasted lie between marks of Claude's own.
 pub fn said(text: &str) -> Vec<Said> {
@@ -488,40 +534,31 @@ pub fn said(text: &str) -> Vec<Said> {
 
 fn from_system(line: &Value) -> Vec<Piece> {
     let text = line["content"].as_str().unwrap_or_default().trim();
+    if let Some(text) = words::from_system(line) {
+        return vec![Piece::Note { text }];
+    }
     match line["subtype"].as_str().unwrap_or_default() {
         "turn_duration" => line["durationMs"].as_u64().map(|ms| Piece::Time { ms }).into_iter().collect(),
         "away_summary" => vec![Piece::Recap { text: text.into() }],
         "local_command" => words(text, vec![]),
-        "stop_hook_summary" => line["hookErrors"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e.as_str())
-            .map(|e| Piece::Note { text: plain(e) })
-            .collect(),
-        "compact_boundary" | "api_error" => vec![],
+        "compact_boundary" | "api_error" | "stop_hook_summary" => vec![],
         _ if text.is_empty() || line["isMeta"] == true => vec![],
         _ => vec![Piece::Note { text: plain(text) }],
     }
 }
 
-fn attached(what: &Value, at: u64) -> Vec<Piece> {
-    let note = |text: &Value| match text.as_str().map(str::trim) {
-        Some(text) if !text.is_empty() => vec![Piece::Note { text: plain(text) }],
-        _ => vec![],
-    };
-    match what["type"].as_str() {
-        // Given to Claude while it worked.
-        Some("queued_command") => {
-            let mut inside = Vec::new();
-            collect(&what["prompt"], &mut inside);
-            words(&text_of(&what["prompt"]), shown_pictures(inside.len(), at))
-        }
-        Some("hook_system_message") => note(&what["content"]),
-        Some("hook_blocking_error") => note(&what["blockingError"]["blockingError"]),
-        Some("hook_stopped_continuation") => note(&what["message"]),
-        _ => vec![],
+fn attached(line: &Value, at: u64) -> Vec<Piece> {
+    let what = &line["attachment"];
+    // Given to Claude while it worked.
+    if what["type"] == "queued_command" {
+        let mut inside = Vec::new();
+        collect(&what["prompt"], &mut inside);
+        return words(&text_of(&what["prompt"]), shown_pictures(inside.len(), at));
     }
+    if let Some(text) = words::from_hook(what) {
+        return vec![Piece::Note { text }];
+    }
+    words::given(what, words::cwd_of(line)).map(|t| told(t, at)).unwrap_or_default()
 }
 
 fn queued(line: &Value) -> Vec<Piece> {
@@ -537,8 +574,9 @@ fn pull_request(line: &Value) -> Option<Piece> {
 
 /* ---------- The steps ---------- */
 
-/// What Claude sets out to do. A tool that is not in this list still gets a line, with everything it was given.
-pub fn step(id: &str, tool: &str, input: &Value) -> Piece {
+/// What Claude sets out to do, in the folder `cwd`. A tool that is not in this list still gets a line, with everything
+/// it was given.
+pub fn step(id: &str, tool: &str, input: &Value, cwd: &str) -> Piece {
     let get = |key: &str| str_of(input, key).to_string();
     let words = |text: String| if text.trim().is_empty() { vec![] } else { vec![Body::Words { text: limit(text) }] };
     let code = |text: String| vec![Body::Text { text: limit(text), code: true, from: None }];
@@ -546,13 +584,28 @@ pub fn step(id: &str, tool: &str, input: &Value) -> Piece {
     let (act, target, about, given) = match tool {
         "Read" => {
             let from = input["offset"].as_u64().unwrap_or(1).max(1);
-            let about = input["limit"].as_u64().map(|n| format!("lines {from} to {}", from + n - 1)).unwrap_or_default();
+            let about = match (input["limit"].as_u64(), input["pages"].as_str()) {
+                (_, Some(pages)) => format!("pages {pages}"),
+                (Some(n), _) => format!("lines {from}-{}", (from + n).saturating_sub(1)),
+                _ if from > 1 => format!("from line {from}"),
+                _ => String::new(),
+            };
             ("read", get("file_path"), about, vec![])
         }
         "Edit" => ("edit", get("file_path"), String::new(), vec![planned(&get("old_string"), &get("new_string"))]),
         "Write" => ("write", get("file_path"), String::new(), code(get("content"))),
-        "NotebookEdit" => ("edit", get("notebook_path"), String::new(), code(get("new_source"))),
-        "Bash" | "PowerShell" | "Monitor" => {
+        "NotebookEdit" => ("notebook", format!("{}@{}", get("notebook_path"), get("cell_id")).trim_end_matches('@').into(), String::new(), code(get("new_source"))),
+        "Monitor" => ("monitor", get("description"), String::new(), text_body(&get("command"), false)),
+        "TaskStop" => ("stop", String::new(), String::new(), vec![]),
+        "SendMessage" => {
+            name = "branch".into();
+            ("told", String::new(), String::new(), words(get("message")))
+        }
+        "EnterPlanMode" => {
+            name = "list".into();
+            ("told", "Entered plan mode".into(), String::new(), vec![])
+        }
+        "Bash" | "PowerShell" => {
             let command = get("command");
             let long = command.contains('\n') || command.chars().count() > 100;
             let given = if long { vec![Body::Text { text: limit(command.clone()), code: false, from: None }] } else { vec![] };
@@ -564,7 +617,10 @@ pub fn step(id: &str, tool: &str, input: &Value) -> Piece {
         }
         "WebSearch" => ("web", get("query"), String::new(), vec![]),
         "WebFetch" => ("page", get("url"), get("prompt"), vec![]),
-        "Agent" | "Task" => ("helper", get("description"), get("subagent_type"), words(get("prompt"))),
+        "Agent" | "Task" => {
+            let kind = Some(get("subagent_type")).filter(|k| !k.is_empty() && k != "general-purpose");
+            ("helper", get("description"), kind.unwrap_or_else(|| "Agent".into()), words(get("prompt")))
+        }
         "TodoWrite" => {
             let list = todos(&input["todos"]);
             ("todo", String::new(), doing(&list), vec![Body::Todo { list }])
@@ -584,7 +640,13 @@ pub fn step(id: &str, tool: &str, input: &Value) -> Piece {
             }
             ("flow", plan.name, plan.about, given)
         }
-        "AskUserQuestion" => ("ask", str_of(&input["questions"][0], "question").into(), String::new(), vec![]),
+        "AskUserQuestion" => {
+            let all = input["questions"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let choices = |q: &Value| format!("({})", q["options"].as_array().into_iter().flatten().map(|o| str_of(o, "label")).collect::<Vec<_>>().join(" / "));
+            let list = all.iter().map(|q| format!("· {} {}", str_of(q, "question"), choices(q))).collect::<Vec<_>>().join("\n");
+            let first = all.first().unwrap_or(&Value::Null);
+            ("ask", str_of(first, "question").into(), choices(first), if all.len() > 1 { text_body(&list, false) } else { vec![] })
+        }
         _ => {
             let mut about = String::new();
             let act = match tool.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
@@ -600,64 +662,85 @@ pub fn step(id: &str, tool: &str, input: &Value) -> Piece {
             (act, first_words(input), about, given)
         }
     };
-    Piece::Step { id: id.into(), act, tool: name, target, about, given }
+    let (no, wrong) = words::own_words(tool, input, cwd);
+    Piece::Step { id: id.into(), act, tool: name, target, about, no, wrong, given }
 }
 
-/// What came of a step. `result` is what the tool gave to Claude Code, and `content` what Claude read.
-pub fn done(id: &str, result: &Value, content: &Value, failed: bool, pictures: Vec<Body>) -> Piece {
+/// What came of a step. `line` is where it is told, `result` what the tool gave to Claude Code, and `content` what
+/// Claude read.
+pub fn done(id: &str, line: &Value, result: &Value, content: &Value, failed: bool, pictures: Vec<Body>) -> Piece {
     let text = plain(&text_of(content));
-    let (bad, refused, short, mut body) = if failed { went_wrong(&text) } else { went_well(result, text) };
+    let Came { bad, refused, began, short, why, mut body } = if failed { went_wrong(line, &text) } else { went_well(line, result, text) };
     // The picture a step gave is the point of it.
     if !pictures.is_empty() {
         body.retain(|b| !matches!(b, Body::Text { text, .. } if text.trim().is_empty()));
         body.extend(pictures);
     }
-    Piece::Done { id: id.into(), bad, refused, short, body }
+    Piece::Done { id: id.into(), bad, refused, began, short, why, body }
 }
 
-type Came = (bool, bool, String, Vec<Body>);
+#[derive(Default)]
+struct Came {
+    bad: bool,
+    refused: &'static str,
+    began: bool,
+    short: String,
+    why: String,
+    body: Vec<Body>,
+}
 
-fn went_wrong(text: &str) -> Came {
+fn well(short: impl Into<String>, body: Vec<Body>) -> Came {
+    Came { short: short.into(), body, ..Came::default() }
+}
+
+fn went_wrong(line: &Value, text: &str) -> Came {
     let text = inside(text, "tool_use_error").unwrap_or(text).trim();
-    if text.starts_with("The user doesn't want to") || text.starts_with("[Request interrupted") {
+    if let Some(no) = words::refused(line, text) {
         let said = text.split_once("the user said:").map(|(_, said)| said.trim()).filter(|s| !s.is_empty());
-        let body = said.map(|s| Body::Words { text: s.into() }).into_iter().collect();
-        return (false, true, if text.starts_with('[') { "Interrupted" } else { "You said no" }.into(), body);
+        let body = if no.yours { said.map(|s| Body::Words { text: s.into() }).into_iter().collect() } else { text_body(text, false) };
+        return Came { refused: if no.yours { "you" } else { "rule" }, began: no.began, short: no.short, why: no.why, body, ..Came::default() };
     }
+    let text = text.strip_prefix("Error: ").unwrap_or(text);
     let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
-    let exit = first.starts_with("Exit code ");
-    let short = if first.chars().count() <= 90 { first.to_string() } else { "Failed".into() };
-    let all = if exit { rest } else if short == text { "" } else { text };
-    (true, false, short, text_body(all.trim_matches('\n'), false))
+    let all = if first.starts_with("Exit code ") { rest } else if first == text && first.chars().count() <= 90 { "" } else { text };
+    Came { bad: true, ..well(format!("Error: {}", first.trim_end()), text_body(all.trim_matches('\n'), false)) }
 }
 
-fn went_well(result: &Value, text: String) -> Came {
-    let well = |short: String, body: Vec<Body>| (false, false, short, body);
+fn went_well(line: &Value, result: &Value, text: String) -> Came {
+    let cwd = words::cwd_of(line);
     let has = |key: &str| !result[key].is_null();
+    let get = |key: &str| str_of(result, key).to_string();
+    let written = |text: String| if text.trim().is_empty() { vec![] } else { vec![Body::Words { text: limit(text) }] };
     if let Some(run) = result["runId"].as_str().filter(|r| r.starts_with("wf_")) {
-        let get = |key: &str| str_of(result, key).to_string();
         // The agents write in the folder of this conversation. A copy of it still names the first one.
         let home = str_of(result, "transcriptDir").rsplit(['/', '\\']).skip_while(|p| *p != "subagents").nth(1).unwrap_or_default().into();
         let phases = workflows::plan(result).phases;
-        return well("in the background".into(), vec![Body::Flow { run: run.into(), task: get("taskId"), home, name: get("workflowName"), about: get("summary"), phases }]);
+        return well("", vec![Body::Flow { run: run.into(), task: get("taskId"), home, name: get("workflowName"), about: get("summary"), phases }]);
     }
     if let Some(parts) = result["structuredPatch"].as_array() {
-        // A new file: the step itself has what is in it.
-        let lines = || lines_of(str_of(result, "content").lines().count());
-        return if parts.is_empty() { well(if has("content") { lines() } else { String::new() }, vec![]) } else { well(String::new(), vec![diff(None, &result["structuredPatch"])]) };
+        if parts.is_empty() {
+            // A new file: the step itself has what is in it.
+            return well(if has("content") { words::wrote(result, cwd) } else { String::new() }, vec![]);
+        }
+        let signs = |sign: char| parts.iter().flat_map(|p| p["lines"].as_array().into_iter().flatten()).filter(|l| l.as_str().is_some_and(|l| l.starts_with(sign))).count();
+        return well(words::changed(signs('+'), signs('-')), vec![diff(None, &result["structuredPatch"])]);
+    }
+    if has("notebook_path") && result["edit_mode"] == "replace" {
+        return well(format!("Updated cell {}", get("cell_id")), vec![]);
     }
     if has("stdout") || has("stderr") {
         return ran(result);
     }
     if has("file") {
-        return read_file(&result["file"]);
+        return read_file(result);
     }
     if has("answers") {
         let list = result["answers"].as_object().into_iter().flatten().map(|(q, a)| (q.clone(), a.as_str().map_or_else(|| a.to_string(), str::to_string)));
-        return well(String::new(), vec![Body::Answers { list: list.collect() }]);
+        return well("", vec![Body::Answers { list: list.collect() }]);
     }
     if let Some(plan) = result["plan"].as_str() {
-        return well("Approved".into(), vec![Body::Words { text: plan.into() }]);
+        let why = result["filePath"].as_str().map(|p| format!("Plan saved to: {}", words::place(p, cwd))).unwrap_or_default();
+        return Came { why, ..well("", vec![Body::Words { text: plan.into() }]) };
     }
     if has("newTodos") {
         let list = todos(&result["newTodos"]);
@@ -667,15 +750,21 @@ fn went_well(result: &Value, text: String) -> Came {
     if has("filenames") || has("numFiles") {
         return found(result, &text);
     }
-    if result["isAsync"] == true || has("backgroundTaskId") || (has("taskId") && text.is_empty()) {
-        return well("in the background".into(), vec![]);
+    if result["isAsync"] == true {
+        return well("Backgrounded agent", vec![]);
+    }
+    if has("taskId") && let Some(short) = words::watches(result) {
+        return well(short, vec![]);
+    }
+    if has("task_id") && has("task_type") && has("command") {
+        let command = get("command");
+        return well(words::stopped(&command), if command.lines().count() > 2 { text_body(&command, false) } else { vec![] });
+    }
+    if has("backgroundTaskId") {
+        return well("Running in the background", vec![]);
     }
     if has("totalToolUseCount") {
-        let steps = result["totalToolUseCount"].as_u64().unwrap_or_default();
-        let time = result["totalDurationMs"].as_u64().map(length).unwrap_or_default();
-        let short = [if steps == 0 { String::new() } else { counted(steps, "step") }, time].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
-        let words = text_of(&result["content"]);
-        return well(short, if words.trim().is_empty() { vec![] } else { vec![Body::Words { text: limit(words) }] });
+        return well("", written(text_of(&result["content"])));
     }
     if let Some(all) = result["results"].as_array() {
         let links: Vec<Link> = all
@@ -683,16 +772,20 @@ fn went_well(result: &Value, text: String) -> Came {
             .flat_map(|r| r["content"].as_array().into_iter().flatten())
             .filter_map(|l| Some(Link { title: l["title"].as_str()?.into(), url: l["url"].as_str().filter(|u| u.starts_with("http"))?.into() }))
             .collect();
-        let words = all.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n\n");
-        let short = if links.is_empty() { String::new() } else { counted(links.len() as u64, "result") };
-        let words = if words.trim().is_empty() { vec![] } else { vec![Body::Words { text: limit(words) }] };
-        return well(short, [words, vec![Body::Links { links }]].concat());
+        let said = all.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n\n");
+        return well(words::searched(result).unwrap_or_default(), [written(said), vec![Body::Links { links }]].concat());
     }
     if has("url") && result["result"].is_string() {
-        return well(String::new(), vec![Body::Words { text: limit(str_of(result, "result").into()) }]);
+        return well(words::fetched(result).unwrap_or_default(), written(get("result")));
     }
     if has("commandName") {
-        return well(String::new(), vec![]);
+        return well("Loaded skill", vec![]);
+    }
+    if str_of(result, "message").starts_with("Entered plan mode") {
+        return Came { why: "Claude is exploring and planning an approach.".into(), ..Came::default() };
+    }
+    if let Some(message) = result["message"].as_str().filter(|_| result["success"] == true) {
+        return well(message, vec![]);
     }
     // Anything else: what Claude read, or else what the tool gave.
     let text = if !text.trim().is_empty() {
@@ -712,9 +805,7 @@ fn ran(result: &Value) -> Came {
     let said = [str_of(result, "stdout"), str_of(result, "stderr")].iter().map(|t| t.trim_matches('\n')).filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join("\n");
     let (mut short, all) = in_short(&plain(&said));
     if !result["backgroundTaskId"].is_null() {
-        short = "in the background".into();
-    } else if result["interrupted"] == true {
-        short = "Interrupted".into();
+        short = "Running in the background".into();
     }
     let mut body = if result["isImage"] == true { vec![] } else { text_body(&all, false) };
     for file in result["bashEditDiff"]["files"].as_array().into_iter().flatten() {
@@ -724,41 +815,27 @@ fn ran(result: &Value) -> Came {
             body.push(changes);
         }
     }
-    (false, false, short, body)
+    well(short, body)
 }
 
-fn read_file(file: &Value) -> Came {
-    let Some(text) = file["content"].as_str() else {
-        return (false, false, if file["base64"].is_null() { String::new() } else { "a picture".into() }, vec![]);
-    };
-    let (from, lines) = (file["startLine"].as_u64().unwrap_or(1), file["numLines"].as_u64().unwrap_or_default());
-    let all = file["totalLines"].as_u64().unwrap_or(lines);
-    let short = if lines < all { format!("{lines} of {}", lines_of(all as usize)) } else { lines_of(lines as usize) };
-    (false, false, short, vec![Body::Text { text: limit(text.into()), code: true, from: Some(from) }])
+fn read_file(result: &Value) -> Came {
+    let file = &result["file"];
+    let body = file["content"].as_str().map(|text| Body::Text { text: limit(text.into()), code: true, from: Some(file["startLine"].as_u64().unwrap_or(1)) });
+    well(words::read(result), body.into_iter().collect())
 }
 
 fn found(result: &Value, text: &str) -> Came {
-    let files = result["numFiles"].as_u64().unwrap_or_default();
     let names = || result["filenames"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
-    let (lines, all) = match result["content"].as_str() {
-        Some(content) => (result["numLines"].as_u64().unwrap_or(content.lines().count() as u64), content.to_string()),
-        None => (0, names()),
-    };
-    let short = match (lines, files) {
-        (0, 0) => "Nothing found".into(),
-        (0, files) => counted(files, "file"),
-        (lines, 0) => lines_of(lines as usize),
-        (lines, files) => format!("{} in {}", lines_of(lines as usize), counted(files, "file")),
-    };
-    let all = if all.is_empty() && files > 0 { text.to_string() } else { all };
-    (false, false, short, text_body(&all, false))
+    let all = result["content"].as_str().map_or_else(names, str::to_string);
+    let all = if all.is_empty() && result["numFiles"].as_u64().unwrap_or_default() > 0 { text.to_string() } else { all };
+    well(words::found(result), text_body(&all, false))
 }
 
 /// One short line stands on the step itself. Anything more is counted there, and shown when it is opened.
 fn in_short(text: &str) -> (String, String) {
     let text = text.trim_matches('\n').trim_end();
     let lines = text.lines().count();
-    if lines <= 1 && text.chars().count() <= 70 { (text.trim().into(), String::new()) } else { (lines_of(lines), text.into()) }
+    if lines <= 1 && text.chars().count() <= 70 { (text.trim().into(), String::new()) } else { (counted(lines as u64, "line"), text.into()) }
 }
 
 fn text_body(text: &str, code: bool) -> Vec<Body> {
@@ -804,7 +881,7 @@ fn doing(list: &[Todo]) -> String {
 pub fn heard(event: &Value) -> Option<Value> {
     let name = str_of(event, "hook_event_name");
     let helper = event["agent_id"].is_string();
-    let (tool, input, id) = (str_of(event, "tool_name"), &event["tool_input"], str_of(event, "tool_use_id"));
+    let (tool, input, id, cwd) = (str_of(event, "tool_name"), &event["tool_input"], str_of(event, "tool_use_id"), words::cwd_of(event));
     // What a helper does is its own business. But it may need your answer. And Claude's side chat (/btw) is a
     // helper of no kind: what it does and says goes to the panel beside the conversation.
     let side = helper && str_of(event, "agent_type").is_empty();
@@ -813,15 +890,16 @@ pub fn heard(event: &Value) -> Option<Value> {
         "SubagentStop" if side && !str_of(event, "last_assistant_message").is_empty() => {
             json!({ "what": "side", "agent": event["agent_id"], "text": event["last_assistant_message"] })
         }
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" if words::is_silent(tool) => return None,
         "PreToolUse" | "PostToolUse" | "PostToolUseFailure" if side || !helper => {
             let piece = match name {
-                "PreToolUse" => step(id, tool, input),
+                "PreToolUse" => step(id, tool, input, cwd),
                 "PostToolUse" => {
                     // A picture only has a place once it is in the file.
                     let content = if event["tool_response"].is_array() { &event["tool_response"] } else { &Value::Null };
-                    done(id, &event["tool_response"], content, false, vec![])
+                    done(id, event, &event["tool_response"], content, false, vec![])
                 }
-                _ => done(id, &Value::Null, &event["error"], true, vec![]),
+                _ => done(id, event, &Value::Null, &event["error"], true, vec![]),
             };
             if side { json!({ "what": "side-step", "agent": event["agent_id"], "piece": piece }) } else { json!({ "what": "piece", "piece": piece }) }
         }
@@ -829,7 +907,7 @@ pub fn heard(event: &Value) -> Option<Value> {
         "MessageDisplay" => json!({ "what": "say", "id": event["message_id"], "at": event["index"], "text": event["delta"] }),
         "UserPromptSubmit" => {
             // Claude Code's own notices come this way too.
-            if str_of(event, "prompt").starts_with(GOES_ON) {
+            if str_of(event, "prompt").starts_with(GOES_ON) || str_of(event, "prompt").starts_with(FROM_OTHERS) {
                 return None;
             }
             let Some(Piece::You { said, .. }) = words(str_of(event, "prompt"), vec![]).into_iter().next() else { return None };
@@ -837,7 +915,7 @@ pub fn heard(event: &Value) -> Option<Value> {
         }
         "PermissionRequest" => json!({
             "what": "ask",
-            "step": step("", tool, input),
+            "step": step("", tool, input, cwd),
             "questions": input["questions"],
             "helper": helper.then(|| str_of(event, "agent_type")),
         }),
@@ -865,7 +943,7 @@ pub fn yes(input: &Value) -> Value {
 
 /* ---------- Small things ---------- */
 
-fn str_of<'a>(value: &'a Value, key: &str) -> &'a str {
+pub fn str_of<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
 }
 
@@ -889,7 +967,7 @@ fn text_of(content: &Value) -> String {
 }
 
 /// What is between `<tag>` and `</tag>`. The first may have more in it, such as an id.
-fn inside<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
+pub fn inside<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
     let start = text.find(&format!("<{tag}>"))? + tag.len() + 2;
     let end = text[start..].rfind(&format!("</{tag}>"))? + start;
     Some(text[start..end].trim())
@@ -939,17 +1017,8 @@ pub fn limit(text: String) -> String {
     format!("{}\n… and {} more letters, which are not shown here", &text[..end], text[end..].chars().count())
 }
 
-fn counted(n: u64, word: &str) -> String {
+pub fn counted(n: u64, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
-}
-
-fn lines_of(n: usize) -> String {
-    counted(n as u64, "line")
-}
-
-fn length(ms: u64) -> String {
-    let s = (ms + 500) / 1000;
-    if s < 60 { format!("{s} s") } else { format!("{} min {} s", s / 60, s % 60) }
 }
 
 fn heading(plan: &str) -> String {
@@ -993,20 +1062,25 @@ mod tests {
         assert_eq!(user("<local-command-stdout>(no content)</local-command-stdout>"), []);
         assert_eq!(user("<bash-input> git status</bash-input>"), [Piece::Shell { text: "git status".into() }]);
         assert_eq!(user("<bash-stdout>one\ntwo</bash-stdout><bash-stderr></bash-stderr>"), [Piece::ShellSaid { text: "one\ntwo".into(), bad: false }]);
-        assert_eq!(user("[Request interrupted by user for tool use]"), [Piece::Note { text: "Interrupted".into() }]);
+        assert_eq!(user("[Request interrupted by user]"), [Piece::Note { text: "Interrupted · What should Claude do instead?".into() }]);
+        assert_eq!(user("[Request interrupted by user for tool use]"), []);
         assert_eq!(of(json!({ "type": "user", "isMeta": true, "message": { "content": "hidden" } })), []);
         assert_eq!(of(json!({ "type": "user", "isSidechain": true, "message": { "content": "a helper" } })), []);
         let done = user("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"build\" completed</summary>\n</task-notification>");
-        assert!(matches!(&done[..], [Piece::Step { act: "behind", target, .. }, Piece::Done { short, bad: false, .. }] if target.contains("build") && short == "completed"));
+        assert!(matches!(&done[..], [Piece::Step { act: "told", tool, target, .. }, Piece::Done { bad: false, .. }] if tool == "run" && target == "Background command \"build\" completed"));
+        let peer = of(json!({ "type": "user", "isMeta": true, "origin": { "kind": "peer", "name": "links", "from": "a1", "senderTaskId": "a1", "body": "Half way." }, "message": { "content": "hidden" } }));
+        assert!(matches!(&peer[..], [Piece::Step { target, .. }, Piece::Done { body, .. }] if target == "Message from @links" && body == &[Body::Words { text: "Half way.".into() }]));
+        let given = of(json!({ "type": "attachment", "attachment": { "type": "nested_memory", "displayPath": "app/CLAUDE.md", "content": { "content": "# App" } } }));
+        assert!(matches!(&given[..], [Piece::Step { target, .. }, _] if target == "Loaded app/CLAUDE.md"));
     }
 
     #[test]
     fn tells_how_a_workflow_goes() {
         let script = "export const meta = { name: 'count-fruit', description: 'Counts', phases: [{ title: 'Look' }] }";
-        let Piece::Step { act: "flow", target, about, given, .. } = step("t", "Workflow", &json!({ "script": script })) else { panic!() };
+        let Piece::Step { act: "flow", target, about, given, .. } = step("t", "Workflow", &json!({ "script": script }), "") else { panic!() };
         assert_eq!((target.as_str(), about.as_str(), given.len()), ("count-fruit", "Counts", 2));
         let began = json!({ "status": "async_launched", "taskId": "w1", "runId": "wf_ab-1", "workflowName": "count-fruit", "summary": "Counts", "transcriptDir": "C:\\p\\x-y\\s1\\subagents\\workflows\\wf_ab-1" });
-        let Piece::Done { body, .. } = done("t", &began, &Value::Null, false, vec![]) else { panic!() };
+        let Piece::Done { body, .. } = done("t", &Value::Null, &began, &Value::Null, false, vec![]) else { panic!() };
         assert!(matches!(&body[..], [Body::Flow { run, task, home, .. }] if run == "wf_ab-1" && task == "w1" && home == "s1"));
 
         let ended = |text: &str| match &finished_behind(text)[..] {
@@ -1016,8 +1090,8 @@ mod tests {
             }
             other => panic!("{other:?}"),
         };
-        let well = ended("<task-notification>\n<task-id>w1</task-id>\n<status>completed</status>\n<summary>Dynamic workflow \"Counts\" completed</summary>\n<result>\"Two, not wf_other\"</result>\n<diagnostics>C:\\x\\wf_ab-1\\journal.jsonl</diagnostics>\n</task-notification>");
-        assert_eq!(well, ("done".into(), "Counts".into(), "wf_ab-1".into(), "w1".into(), false, vec![Body::Words { text: "Two, not wf_other".into() }]));
+        let well = ended("<task-notification>\n<task-id>w1</task-id>\n<status>completed</status>\n<summary>Dynamic workflow \"Counts\" completed</summary>\n<result>\"Two, not wf_other\"</result>\n<usage><duration_ms>8400</duration_ms></usage>\n<diagnostics>C:\\x\\wf_ab-1\\journal.jsonl</diagnostics>\n</task-notification>");
+        assert_eq!(well, ("done".into(), "Dynamic workflow \"Counts\" completed · 8s".into(), "wf_ab-1".into(), "w1".into(), false, vec![Body::Words { text: "Two, not wf_other".into() }]));
         let failed = ended("<task-notification>\n<task-id>w1</task-id>\n<status>failed</status>\n<summary>Dynamic workflow \"Counts\" failed: Error: Empty\n at &lt;anonymous&gt;</summary>\n</task-notification>");
         assert_eq!((failed.0.as_str(), failed.4, &failed.5), ("failed", true, &text_body("Error: Empty\n at <anonymous>", false)));
         let paused = ended("<task-notification>\n<task-id>w1</task-id>\n<summary>Task \"Counts\" was paused by the user</summary>\n<recovery>Workflow({resumeFromRunId: 'wf_ab-1'})</recovery>\n</task-notification>");
@@ -1034,36 +1108,79 @@ mod tests {
 
     #[test]
     fn says_what_came_of_a_step() {
-        let well = |result: Value, content: &str| match done("t", &result, &json!(content), false, vec![]) {
-            Piece::Done { bad: false, refused: false, short, body, .. } => (short, body),
+        let here = json!({ "cwd": if cfg!(windows) { "C:\\p" } else { "/p" } });
+        let well = |result: Value, content: &str| match done("t", &here, &result, &json!(content), false, vec![]) {
+            Piece::Done { bad: false, refused: "", short, body, .. } => (short, body),
             other => panic!("{other:?}"),
         };
         assert_eq!(well(json!({ "stdout": "\u{1b}[32mok\u{1b}[0m\n", "stderr": "" }), "ok"), ("ok".into(), vec![]));
         assert_eq!(well(json!({ "stdout": "one\r\ntwo\n", "stderr": "" }), ""), ("2 lines".into(), text_body("one\ntwo", false)));
-        assert_eq!(well(json!({ "stdout": "", "stderr": "", "backgroundTaskId": "b" }), "").0, "in the background");
-        assert_eq!(well(json!({ "type": "text", "file": { "content": "a\nb", "numLines": 2, "startLine": 5, "totalLines": 40 } }), "").0, "2 of 40 lines");
+        assert_eq!(well(json!({ "stdout": "", "stderr": "", "backgroundTaskId": "b" }), "").0, "Running in the background");
+        assert_eq!(well(json!({ "type": "text", "file": { "content": "a\nb", "numLines": 2, "startLine": 5, "totalLines": 40 } }), "").0, "2 lines");
         assert_eq!(well(json!({ "filenames": ["a.rs", "b.rs"], "numFiles": 2, "mode": "files_with_matches" }), "").0, "2 files");
         assert_eq!(well(json!({ "filenames": [], "numFiles": 0, "content": "a:1\na:2", "numLines": 2 }), "").0, "2 lines");
-        assert_eq!(well(json!({ "totalToolUseCount": 1, "totalDurationMs": 61_000, "content": [{ "type": "text", "text": "Three places." }] }), ""), ("1 step, 1 min 1 s".into(), vec![Body::Words { text: "Three places.".into() }]));
+        assert_eq!(well(json!({ "totalToolUseCount": 1, "totalDurationMs": 61_000, "content": [{ "type": "text", "text": "Three places." }] }), ""), (String::new(), vec![Body::Words { text: "Three places.".into() }]));
+        assert_eq!(well(json!({ "isAsync": true, "status": "async_launched" }), "x").0, "Backgrounded agent");
+        assert_eq!(well(json!({ "success": true, "commandName": "x" }), "x").0, "Loaded skill");
+        assert_eq!(well(json!({ "success": true, "message": "Resuming agent a0" }), "{}").0, "Resuming agent a0");
         assert_eq!(well(json!({ "success": true, "unheard": 1 }), "It worked.").0, "It worked.");
         let patch = json!({ "structuredPatch": [{ "oldStart": 4, "newStart": 4, "lines": [" a", "-b", "+c"] }] });
-        assert_eq!(well(patch, "").1, [Body::Diff { file: None, parts: vec![Hunk { old: 4, new: 4, lines: vec![" a".into(), "-b".into(), "+c".into()] }] }]);
+        assert_eq!(well(patch, ""), ("Added 1 line, removed 1 line".into(), vec![Body::Diff { file: None, parts: vec![Hunk { old: 4, new: 4, lines: vec![" a".into(), "-b".into(), "+c".into()] }] }]));
+        let new = str_of(&here, "cwd").to_string() + "/new.md";
+        assert_eq!(well(json!({ "filePath": new, "content": "a\nb\n", "structuredPatch": [] }), "").0, "Wrote 2 lines to new.md");
+        let Piece::Done { why, .. } = done("t", &here, &json!({ "plan": "# A", "filePath": new }), &Value::Null, false, vec![]) else { panic!() };
+        assert_eq!(why, "Plan saved to: new.md");
 
-        let wrong = |content: &str| match done("t", &Value::Null, &json!(content), true, vec![]) {
-            Piece::Done { bad, refused, short, body, .. } => (bad, refused, short, body.len()),
+        let wrong = |line: Value, content: &str| match done("t", &line, &Value::Null, &json!(content), true, vec![]) {
+            Piece::Done { bad, refused, short, why, body, .. } => (bad, refused, short, why, body.len()),
             other => panic!("{other:?}"),
         };
-        assert_eq!(wrong("Exit code 1\nit broke"), (true, false, "Exit code 1".into(), 1));
-        assert_eq!(wrong("The user doesn't want to proceed with this tool use. The tool use was rejected."), (false, true, "You said no".into(), 0));
-        assert_eq!(wrong("<tool_use_error>File has not been read yet.</tool_use_error>"), (true, false, "File has not been read yet.".into(), 0));
+        let failed = |short: &str, more: usize| (true, "", short.to_string(), String::new(), more);
+        assert_eq!(wrong(json!({}), "Exit code 1\nit broke"), failed("Error: Exit code 1", 1));
+        assert_eq!(wrong(json!({}), "<tool_use_error>File has not been read yet.</tool_use_error>"), failed("Error: File has not been read yet.", 0));
+        assert_eq!(wrong(json!({ "toolDenialKind": "user-rejected", "permissionDecision": { "source": "config" } }), "This command requires approval"), failed("Error: This command requires approval", 0));
+        assert_eq!(wrong(json!({ "toolDenialKind": "user-rejected" }), "The user doesn't want to proceed with this tool use. The tool use was rejected."), (false, "you", words::INTERRUPTED.into(), String::new(), 0));
+        assert_eq!(wrong(json!({ "toolDenialKind": "permission-rule" }), "Not here."), (false, "rule", "Not run · permission denied".into(), "Reason: Not here.".into(), 1));
+    }
+
+    #[test]
+    fn says_what_it_sets_out_to_do() {
+        let of = |tool: &str, input: Value| match step("t", tool, &input, "/p") {
+            Piece::Step { act, target, about, no, wrong, .. } => (act, target, about, no, wrong),
+            other => panic!("{other:?}"),
+        };
+        let read = |more: Value| { let mut i = json!({ "file_path": "/p/a.md" }); i.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); of("Read", i).2 };
+        assert_eq!([read(json!({})), read(json!({ "offset": 5, "limit": 4 })), read(json!({ "offset": 5 })), read(json!({ "pages": "1-5" }))], ["", "lines 5-8", "from line 5", "pages 1-5"]);
+        assert_eq!(of("Agent", json!({ "description": "Look", "subagent_type": "general-purpose" })).2, "Agent");
+        assert_eq!(of("Agent", json!({ "description": "Look", "subagent_type": "Explore" })).2, "Explore");
+        let edit = of("Edit", json!({ "file_path": "/p/a.md" }));
+        assert_eq!((edit.3.as_str(), edit.4.as_str()), ("Rejected update to a.md", "Couldn't edit file"));
+        let note = of("NotebookEdit", json!({ "notebook_path": "/p/n.ipynb", "cell_id": "c1" }));
+        assert_eq!((note.1.as_str(), note.3.as_str()), ("/p/n.ipynb@c1", "Rejected replace cell in n.ipynb at cell c1"));
+        let ask = of("AskUserQuestion", json!({ "questions": [{ "question": "Which color?", "options": [{ "label": "Yellow" }, { "label": "Black" }] }] }));
+        assert_eq!((ask.1.as_str(), ask.2.as_str()), ("Which color?", "(Yellow / Black)"));
+        let quiet = json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "ToolSearch", "input": {} }] } });
+        assert_eq!(super::pieces(&quiet, 0), []);
+    }
+
+    #[test]
+    fn knows_when_a_thought_began() {
+        let path = std::env::temp_dir().join(format!("armstrong-thought-{}.jsonl", std::process::id()));
+        let first = json!({ "type": "user", "uuid": "a", "timestamp": "T1", "message": { "content": "one" } }).to_string() + "\n";
+        let thought = json!({ "type": "assistant", "uuid": "b", "timestamp": "T2", "message": { "content": [{ "type": "thinking", "thinking": "Hm." }] } }).to_string() + "\n";
+        std::fs::write(&path, format!("{first}{thought}{thought}")).unwrap();
+        let all = |from: usize| between(&path, from as u64, path.metadata().unwrap().len(), true).pieces.into_iter().filter_map(|p| if let Piece::Think { since, .. } = p { Some(since) } else { None }).collect::<Vec<_>>();
+        assert_eq!(all(0), ["T1", "T2"]);
+        assert_eq!(all(first.len()), ["T1", "T2"]);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
     fn a_tool_it_does_not_know_still_gets_a_line() {
-        let Piece::Step { act, tool, target, about, given, .. } = step("t", "mcp__github__create_issue", &json!({ "labels": ["mac"], "title": "Build it" })) else { panic!() };
+        let Piece::Step { act, tool, target, about, given, .. } = step("t", "mcp__github__create_issue", &json!({ "labels": ["mac"], "title": "Build it" }), "") else { panic!() };
         assert_eq!((act, tool.as_str(), target.as_str(), about.as_str()), ("mcp", "create_issue", "Build it", "github"));
         assert!(matches!(&given[..], [Body::Text { text, .. }] if text.contains("title: Build it") && text.contains("\"mac\"")));
-        let Piece::Step { act, tool, .. } = step("t", "BrandNew", &json!({ "deep": { "x": 1 } })) else { panic!() };
+        let Piece::Step { act, tool, .. } = step("t", "BrandNew", &json!({ "deep": { "x": 1 } }), "") else { panic!() };
         assert_eq!((act, tool.as_str()), ("other", "BrandNew"));
     }
 

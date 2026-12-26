@@ -1,6 +1,7 @@
 import { project, tab, until as waitFor, wait } from './check';
 import { recitedBefore, reciting } from './check-recite';
 import { sideChatting } from './check-side';
+import { saysTheSame } from './check-words';
 import { flowing } from './check-workflow';
 import { isMac } from './engine';
 import { findMenu } from './menu';
@@ -73,7 +74,7 @@ export async function reading(folder: string, done: (what: string) => void): Pro
 
   await say('hello there', 'HEARD "hello there"');
   must(parts().filter((p) => p === 'hello there').length === 1 && parts().filter((p) => p.startsWith('HEARD')).length === 1, 'Everything should be there once');
-  await until('how long it took', () => reads('Took'));
+  await until('how long it took, and when it was done', () => parts().some((p) => /\d+s · done \d+:\d\d [AP]M$/.test(p)));
   // On a slow computer, Claude's report about a message can come after the file has all of it.
   talk().hear({ what: 'you', said: [{ as: 'text', text: 'hello there' }] } as Parameters<Talk['hear']>[0]);
   await wait(80);
@@ -81,7 +82,7 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await say('markdown', 'A heading');
   must(on('.talk .prose h2, .talk .prose h3')?.textContent === 'A heading' && on('.talk td')?.textContent === '1' && on('.talk .prose strong')?.textContent === 'bold', 'The answer should have a heading, a table and bold words');
   await say('recap', 'That was it.');
-  await until('its recap', () => reads('Recap: You asked for a thing, and it is done.'));
+  await until('its recap', () => reads('recap: You asked for a thing, and it is done.'));
   must(getComputedStyle(on('.recap')!).backgroundColor === 'rgba(0, 0, 0, 0)', 'A recap is an aside, without a box around it');
   done('shows what Claude says as text to read, at once and only once');
 
@@ -99,7 +100,7 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   done('sends every letter as you typed it, and a long pasted text as one thing');
 
   await say('run npm test');
-  await until('a step that runs', () => step().startsWith('Running npm test'));
+  await until('a step that runs, as Claude calls it', () => step() === 'Testing it all npm test 3s · 3 lines');
   await until('a step that ran', () => /^Ran npm test 2 lines/.test(step()) && reads('It ran.'));
   must(all('.talk details[open]').length === 0, 'Every step should start closed');
   all('.talk .step summary').at(-1)!.click();
@@ -112,8 +113,20 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await say('run npm test ask');
   await until('its question', () => rows().length === 3 && rows()[1]!.includes('don\'t ask again'));
   must(on('.list')?.textContent?.includes('npm test ask'), 'The question should say what it is about');
+  must(on('.list-head strong')?.textContent === 'Bash command', 'The question should have the title that Claude gives it');
   hit('1');
   await until('the step after a yes', () => step().startsWith('Ran npm test ask') && !on('.row'));
+  await until('Claude to be done', idle);
+  await say('auto npm publish');
+  await until('its question without numbers', () => rows().join() === 'No,Yes');
+  must(on('.list')?.textContent?.includes('Auto mode can\'t check actions in this session, so this one needs your approval'), 'It should say why it asks');
+  hit('2');
+  await until('the step after that yes', () => step() === 'Ran npm publish ok' && reads('It ran after all.') && !on('.row'));
+  await until('Claude to be done', idle);
+  await say('auto npm publish');
+  await until('the question again', () => rows().length === 2);
+  hit('1');
+  await until('the step after that no', () => step() === 'Did not run npm publish Interrupted · What should Claude do instead?' && !on('.row'));
   await until('Claude to be done', idle);
   await say('edit');
   await until('its question about a file', () => rows().length === 3 && on('.ask-diff'));
@@ -123,13 +136,13 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await wait(750);
   must(rows().length === 3 && area().value === 'use other words', 'An Enter just when the question comes is not an answer to it');
   hit('Enter');
-  await until('the step after a no', () => step().startsWith('Wanted to edit notes.txt') && reads('HEARD "use other words"'));
+  await until('the step after a no', () => step() === 'Update notes.txt Rejected update to notes.txt' && reads('HEARD "use other words"'));
   await until('Claude to be done', idle);
   must(!on('.row'), 'The question was answered');
   await say('edit');
   await until('the question again', () => rows().length === 3);
   findScreen(tab()!.id)!.type('1');
-  await until('the answer that was given in the terminal', () => !on('.row') && /^Edited notes.txt ?\+1 ?−1$/.test(step()));
+  await until('the answer that was given in the terminal', () => !on('.row') && step() === 'Update notes.txt Added 1 line, removed 1 line');
   await until('Claude to be done', idle);
   done('asks what Claude asks, with its own answers: a yes, a no in your words, or an answer in the terminal');
 
@@ -147,9 +160,23 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await say('plan');
   await until('its plan', () => on('.plan h2, .plan h3')?.textContent === 'The plan' && rows().length === 3);
   hit('2');
-  await until('the plan to be approved', () => !on('.plan') && step() === 'Plan The plan Approved' && reads('I will begin.'));
+  await until('the plan to be approved', () => !on('.plan') && /^Approved Claude's plan The plan Plan saved to: plans[\\/]first\.md$/.test(step()) && reads('I will begin.'));
   await until('Claude to be done', idle);
   done('answers Claude\'s questions and plans in the box');
+
+  await say('retry it');
+  await until('that it tries again', () => reads('API error · retrying in 1s · attempt 1/10'));
+  await until('its answer after all', () => reads('Back again.'));
+  await until('Claude to be done', idle);
+  await say('helper');
+  await until('the helper, on the box', () => on('.box .helper')?.textContent === 'Look aroundExplore0s · ↑ 1.2k tokens' && reads('Waiting for 1 background agent to finish'));
+  must(step() === 'Explore Look around Backgrounded agent', 'The step should have the name of the helper');
+  await say('go on', 'The helper is done.');
+  await until('that it finished', () => step() === 'Agent "Look around" finished · 8s' && !on('.box .helper') && !reads('Waiting for'));
+  await until('Claude to be done', idle);
+  await say('leave it behind', 'HEARD "leave it behind"');
+  await until('what still runs', () => parts().at(-1)?.endsWith(' · 1 shell still running'));
+  done('shows what only the terminal tells: that Claude tries again, waits, or left something running');
 
   await say('long one');
   await until('work', () => talk().seen.working !== null);
@@ -225,7 +252,7 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   write('!');
   await until('the shell', () => on('.box.shell') && !area().value);
   await say('echo from-the-shell');
-  await until('what it printed', () => reads('You ranecho from-the-shellfrom-the-shell') && !on('.box.shell'));
+  await until('what it printed', () => reads('! echo from-the-shellfrom-the-shell') && !on('.box.shell'));
   done('finds files and folders, and runs a shell command');
 
   // Highlighting copies. Nothing of yours is touched: what would be copied stays here.
@@ -278,6 +305,9 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await reciting(done, { area, talk, write, say, until, must, idle });
   await sideChatting(done, { area, talk, write, say, until, must, idle });
   await flowing(done, { area, talk, say, until, must, idle });
+  await say('words', 'All of them.');
+  saysTheSame(talk());
+  done('says everything in the words of Claude\'s terminal');
   await say('many', 'So many.');
 }
 

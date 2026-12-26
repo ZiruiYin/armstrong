@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.8.0.** Works on Windows. On a Mac, 0.8.0 was built and passed the automatic check. Nobody has used it on a
+**Version 0.8.1.** Works on Windows. On a Mac, 0.8.0 was built and passed the automatic check. Nobody has used it on a
 Mac with real Claude.
 
 This is the list of what Armstrong does. It is updated in the same commit as every change.
@@ -48,6 +48,9 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 |---|---|---|
 | What Claude says is text to read, with headings, lists, tables and code. It appears while Claude writes it | works | built, not tried |
 | Each step is one closed line: what Claude ran, read or changed, and how it went. Open it to see everything | works | built, not tried |
+| It says all of this in the words of Claude's terminal, also why something did not run, and what Claude Code says in between | works | built, not tried |
+| What only the terminal tells is there too: that Claude tries again, how long a command runs, what it waits for or left running | works | built, not tried |
+| A row on the box for each helper that works in the background, as below Claude's own box | works | built, not tried |
 | Uses the whole width of the window | works | built, not tried |
 | Highlight text to copy it, in the conversation and in the terminal | works | built, not tried |
 | A box to type in. Shift+Enter makes a new line, and all other keys go to Claude as before | works | built, not tried |
@@ -65,7 +68,7 @@ The real Claude still runs in its own terminal, behind this. **Terminal**, next 
 | The mode, the model and the effort are under the box. Click to change them | works | built, not tried |
 | Claude's own screens, such as `/model`, `/resume` and `/usage`, open as Claude draws them, and then you are back | works | built, not tried |
 | A pull request that Claude made is a link, as in Claude | checked | built, not tried |
-| Claude's recap, after you were away for a while, is a quiet grey text that begins with "Recap" | checked | built, not tried |
+| Claude's recap, after you were away for a while, is a quiet grey text that begins with "recap:" | checked | built, not tried |
 | A long conversation opens at its end, and the rest comes when you scroll up | checked | built, not tried |
 
 ## Recite (beside the conversation)
@@ -178,6 +181,13 @@ Claude can start many agents at once, in phases: a workflow. While it runs, you 
 
 ## Changes
 
+- **0.8.1** (2026-12-26): **Reading uses the terminal's words**, letter for letter, and none of its own. Fixed: a command
+  that did not run could look like one that failed, and did not say why, such as "Blocked by auto mode". Not there at all
+  were what ended in the background, which files Claude was given, hooks that failed, messages from other sessions, that
+  Claude tries again after an error, how long a command runs, and the helpers that still work. Auto mode's own question
+  could not be answered in the box. And four of Claude's own tools had a line of raw data, which the terminal does not show.
+  Some words are new for that reason: "Update" for "Edited", "5s · done 10:01 AM" for "Took 5 s", "! " for "You ran",
+  "Queued" for "Goes next", and "recap:" for "Recap".
 - **0.8.0** (2026-12-25): **Workflows**. When Claude runs a workflow, a row on the box shows how far it is. Click it, and its
   phases and agents spring up from the box, while the conversation goes on above. The line in the conversation keeps
   the totals, and Claude's question shows the phases. Before, there was only "Used Workflow", and raw data.

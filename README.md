@@ -33,6 +33,7 @@ command line tools. Each system can only build its own version.
 | `npm run build` | Build it |
 | `npm test` | Check everything that needs no window |
 | `npm run test:app` | Open the built program with a stand-in for Claude and check every feature |
+| `npm run test:words` | For a new version of Claude: does Reading still say the same as its terminal? |
 
 Then install it:
 

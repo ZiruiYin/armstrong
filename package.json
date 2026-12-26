@@ -1,6 +1,6 @@
 {
   "name": "armstrong",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "type": "module",
   "description": "Real shells with real Claude Code in tabs, remembered between runs.",
@@ -11,7 +11,8 @@
     "web:build": "tsc --noEmit && vite build",
     "icons": "node scripts/icons.mjs",
     "test": "node scripts/test.mjs",
-    "test:app": "node test/app.mjs"
+    "test:app": "node test/app.mjs",
+    "test:words": "node test/app.mjs built words"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

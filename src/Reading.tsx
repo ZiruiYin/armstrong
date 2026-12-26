@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as engine from './engine';
 import { Copy, copyText, paint, Prose, Typed, Web } from './Prose';
+import type { Running } from './claude';
 import { flowOf } from './flows';
 import type { Body, Hunk, Item, Said, Step, Talk } from './talk';
 import { useTalk } from './talk';
@@ -8,7 +9,8 @@ import { Icon, type IconName } from './ui';
 import { FlowEnd, FlowLine, Phases } from './Workflow';
 
 /* The conversation, drawn to be read. Everything Claude's terminal tells is here, one line for each step,
-   and what is folded opens with a click. */
+   and what is folded opens with a click. The words are the terminal's own. The sentences come from
+   claude/words.rs, and the names of what Claude does are in the table below. */
 
 type Did = Extract<Item, { kind: 'step' }>;
 type Thinking = Item & { kind: 'think' };
@@ -74,27 +76,50 @@ const Answers = ({ list }: { list: [string, string][] }) => (
 
 /* ---------- One step ---------- */
 
-/** In words: what was done, what is being done, what you did not allow, and what did not work out. */
-const ACTS: Record<string, [did: string, doing: string, wanted: string, icon: IconName, tried?: string]> = {
-  read: ['Read', 'Reading', 'Wanted to read', 'file', 'Tried to read'],
-  edit: ['Edited', 'Editing', 'Wanted to edit', 'pencil', 'Tried to edit'],
-  write: ['Wrote', 'Writing', 'Wanted to write', 'file', 'Tried to write'],
-  run: ['Ran', 'Running', 'Wanted to run', 'run'],
-  search: ['Searched for', 'Searching for', 'Wanted to search for', 'search'],
-  find: ['Looked for', 'Looking for', 'Wanted to look for', 'search'],
-  web: ['Looked up', 'Looking up', 'Wanted to look up', 'globe'],
-  page: ['Read the page', 'Reading the page', 'Wanted to read the page', 'globe', 'Tried to read the page'],
-  helper: ['Asked a helper to', 'Asked a helper to', 'Wanted to ask a helper to', 'branch'],
-  todo: ['To-do list', 'To-do list', 'To-do list', 'list'],
-  skill: ['Used the skill', 'Using the skill', 'Wanted to use the skill', 'book'],
-  plan: ['Plan', 'Plan', 'Plan', 'list'],
-  ask: ['Asked you', 'Asks you', 'Asked you', 'dots'],
-  mcp: ['Used', 'Using', 'Wanted to use', 'plug', 'Tried to use'],
-  flow: ['Ran the workflow', 'Starting the workflow', 'Wanted to run the workflow', 'branch', 'Tried to run the workflow'],
-  behind: ['In the background', 'In the background', 'In the background', 'run'],
-  other: ['Used', 'Using', 'Wanted to use', 'dots', 'Tried to use'],
+/** As Claude's terminal says it: what was done, what is being done, and what was not allowed or did not work. */
+const ACTS: Record<string, [icon: IconName, did: string, doing?: string, not?: string]> = {
+  read: ['file', 'Read', 'Reading'],
+  edit: ['pencil', 'Update'],
+  write: ['file', 'Write'],
+  notebook: ['pencil', 'Edit Notebook'],
+  run: ['run', 'Ran', 'Running'],
+  search: ['search', 'Searched for', 'Searching for'],
+  find: ['search', 'Searched for', 'Searching for'],
+  web: ['globe', 'Web Search'],
+  page: ['globe', 'Fetch'],
+  helper: ['branch', 'Agent'],
+  monitor: ['run', 'Monitor'],
+  stop: ['run', 'Stop Task'],
+  todo: ['list', 'To-do list'],
+  skill: ['book', 'Skill'],
+  plan: ['list', 'Approved Claude\'s plan', '', ''],
+  ask: ['dots', 'Answered Claude\'s questions:', '', ''],
+  mcp: ['plug', 'Called', 'Calling', ''],
+  flow: ['branch', 'Workflow'],
+  other: ['dots', ''],
 };
-const FILES = ['read', 'edit', 'write'];
+const FILES = ['read', 'edit', 'write', 'notebook'];
+/** What it says when you said no, in the place of its name. */
+const NOT_YOURS: Record<string, string> = { plan: 'Rejected Claude\'s plan:', ask: 'Declined to answer Claude\'s questions:' };
+const NO_RESULT = 'No result recorded';
+
+function verbOf({ act, tool, about, done }: Did, working: boolean): string {
+  const [, did, doing = did, not = did] = ACTS[act] ?? ACTS.other!;
+  if (act === 'told') return '';
+  if (act === 'helper') return about;
+  if (act === 'other') return tool;
+  if (!done) return working ? doing : act === 'run' ? `${NO_RESULT} for` : did;
+  if (done.refused === 'you' && NOT_YOURS[act]) return NOT_YOURS[act];
+  if (act === 'run' && done.refused) return done.began ? `${NO_RESULT} for` : 'Did not run';
+  return done.refused || done.bad ? not : did;
+}
+
+/** What came of it. For some tools the terminal has words of its own when you say no, or when it fails. */
+function cameOf({ act, no, wrong, done }: Did, working: boolean): string {
+  if (!done) return working || act === 'run' ? '' : act === 'edit' ? no.replace('Rejected', 'Interrupted') : NO_RESULT;
+  if (done.refused === 'you') return NOT_YOURS[act] ? '' : no || done.short;
+  return (done.bad && wrong) || done.short;
+}
 
 const splitPath = (path: string): [folder: string, name: string] => {
   const at = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
@@ -105,8 +130,10 @@ function bodyOf(item: Did): Body[] {
   const { given, done, act } = item;
   if (!done) return given;
   // What really changed takes the place of what was going to change.
-  const covered = ['edit', 'todo', 'plan'].includes(act) && done.body.length > 0 && !done.bad && !done.refused;
-  return [...(covered ? [] : given), ...done.body];
+  const covered = ['edit', 'write', 'todo', 'plan'].includes(act) && done.body.length > 0 && !done.bad && !done.refused;
+  // The line itself only says that it failed.
+  const why: Body[] = done.bad && item.wrong && !done.body.length ? [{ as: 'text', text: done.short, code: false, from: null }] : [];
+  return [...(covered ? [] : given), ...done.body, ...why];
 }
 
 /** The place of a file, without the folder of the project. */
@@ -120,65 +147,75 @@ const realOf = new Map<string, string>();
 /** The same, once it is known. */
 export const realHome = (home: string): string => realOf.get(home) ?? home;
 
-export const StepRow = memo(function StepRow({ item, working, home, real, source }: { item: Did; working: boolean; home: string; real: string; source: string }) {
+export const StepRow = memo(function StepRow({ item, working, live, home, real, source }: { item: Did; working: boolean; live?: Running; home: string; real: string; source: string }) {
   const [open, setOpen] = useState(false);
   const { act, tool, done } = item;
-  const [did, doing, wanted, icon, tried] = ACTS[act] ?? ACTS.other!;
   const all = bodyOf(item);
   const busy = working && !done;
-  // Without a result, nobody knows that it was done.
-  let verb = !done ? (working ? doing : wanted) : done.refused ? wanted : (done.bad && tried) || did;
-  if (done?.short === 'in the background') verb = act === 'run' ? 'Started' : did;
-  if (tool === 'TaskCreate') verb = 'Planned';
-  if (tool === 'TaskUpdate') verb = 'To-do';
   // Claude's file may still have an older text with a plan. The one that was approved is the right one.
   const plan = act === 'plan' && done?.body.find((b) => b.as === 'words');
   const target = FILES.includes(act) ? within(item.target, home, real) : plan ? /\S.*/.exec(plan.text.replace(/^[#\s]+/, ''))?.[0] ?? item.target : item.target;
   const [folder, name] = FILES.includes(act) ? splitPath(target) : ['', target];
-  const isTool = act === 'mcp' || act === 'other';
-  const what = isTool ? tool.replaceAll('_', ' ') : name;
-  const small = (isTool ? [item.about, target] : [folder, act === 'run' || act === 'helper' ? '' : item.about]).filter(Boolean).join('  ');
-  let plus = 0;
-  let minus = 0;
-  for (const b of done?.body ?? []) if (b.as === 'diff') for (const line of b.parts.flatMap((p) => p.lines)) line[0] === '+' ? plus++ : line[0] === '-' && minus++;
+  // Where only the result says what it was about, that is what stands there.
+  const late = !target && (act === 'told' || act === 'stop');
+  const what = act === 'mcp' || (act === 'flow' && item.about) ? item.about : late ? done?.short : act === 'web' ? `"${name}"` : name;
+  const small = (act === 'mcp' ? [tool, target] : act === 'flow' ? [item.about && target] : act === 'run' || act === 'helper' ? [] : [folder, item.about]).filter(Boolean).join('  ');
+  // Claude gives a command that runs for a while a name, such as “Counting slowly”.
+  const verb = busy && live && !/^(Running|Calling) /.test(live.label) ? live.label : verbOf(item, working);
+  const got = late ? '' : busy && live ? live.got : cameOf(item, working);
+  const icon = act === 'told' ? tool as IconName : (ACTS[act] ?? ACTS.other!)[0];
 
   return (
-    <details className={`step${done?.bad ? ' bad' : ''}${all.length ? '' : ' bare'}`} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className={`step${done?.bad ? ' bad' : ''}${all.length ? '' : ' bare'}${verb ? '' : ' told'}`} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary onClick={(e) => !all.length && e.preventDefault()} title={act === 'run' ? item.about || undefined : undefined}>
         {busy ? <span className="moon" /> : <Icon name={all.some((b) => b.as === 'picture') ? 'picture' : icon} />}
-        <span className="verb">{verb}</span>
-        <span className={act === 'run' ? 'what mono' : 'what'} title={item.target}>{what}{small && <small>{small}</small>}</span>
-        <span className="got">
-          {plus + minus > 0 ? <>{!!plus && <span className="plus">+{plus}</span>}{!!minus && <span className="minus">−{minus}</span>}</> : done?.short}
-        </span>
+        {verb && <span className="verb">{verb}</span>}
+        <span className={act === 'run' ? 'what mono' : 'what'} title={item.target || what}>{what}{small && <small>{small}</small>}</span>
+        <span className="got" title={got}>{got}</span>
         <span className="arrow"><Icon name="chevron" size={12} /></span>
+        {done?.why && <span className="why">{done.why}</span>}
       </summary>
       {open && all.map((b, i) => <Part key={i} body={b} file={act === 'flow' ? 'script.js' : item.target} source={source} />)}
     </details>
   );
 });
 
-function Thought({ text }: { text: string }) {
+/** Claude counts from the line before a thought: at least a second, and ten minutes at most. */
+const thoughtFor = ({ since, when }: Thinking): string => lengthOf(Math.min(600_000, Math.max(1000, (when ?? 0) - Date.parse(since) || 0)));
+
+function Thought({ item }: { item: Thinking }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="step" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
-        <Icon name="dots" /><span className="verb">Thought</span><span className="what soft">{text.trim().split('\n')[0]!.replace(/[*_`#]/g, '')}</span><span className="got" />
+        <Icon name="dots" /><span className="verb">Thought for {thoughtFor(item)}</span><span className="what soft">{item.text.trim().split('\n')[0]!.replace(/[*_`#]/g, '')}</span><span className="got" />
         <span className="arrow"><Icon name="chevron" size={12} /></span>
       </summary>
-      {open && <div className="body words"><Prose text={text} /></div>}
+      {open && <div className="body words"><Prose text={item.text} /></div>}
     </details>
   );
 }
 
 /* ---------- Everything else ---------- */
 
+/** "5s", "1m 6s", "1h 2m 5s", "2d 4h 46m". Under a minute, Claude leaves off what is less than a second. */
 export const lengthOf = (ms: number): string => {
-  const s = Math.max(1, Math.round(ms / 1000));
-  if (s < 60) return `${s} s`;
-  const m = Math.floor(s / 60);
-  return m < 60 ? `${m} min ${s % 60} s` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  if (ms < 60_000) return `${Math.max(0, Math.floor(ms / 1000))}s`;
+  const s = Math.round(ms / 1000);
+  const [d, h, m] = [Math.floor(s / 86_400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60];
+  return d ? `${d}d ${h}h ${m}m` : `${h ? `${h}h ` : ''}${m}m ${s % 60}s`;
 };
+
+/** "6:51 AM" today, "Friday 6:51 AM" in the last week, and before that "Saturday, Dec 19, 6:51 AM". */
+export function doneAt(when: number, now = Date.now()): string {
+  const at = new Date(when);
+  const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ');
+  const day = (ms: number) => { const d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000; };
+  const ago = day(now) - day(when);
+  if (ago === 0) return time;
+  const name = at.toLocaleDateString('en-US', { weekday: 'long' });
+  return ago > 0 && ago < 7 ? `${name} ${time}` : `${name}, ${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
+}
 
 /** Claude puts "[Image #1]" where a picture belongs. With the picture itself below, that says nothing. */
 function Words({ said, pictures }: { said: Said[]; pictures: boolean }) {
@@ -189,7 +226,7 @@ function Words({ said, pictures }: { said: Said[]; pictures: boolean }) {
 }
 
 function Ran({ text, answer }: { text: string; answer?: { text: string; bad: boolean } }) {
-  return <div className="ran">{text && <header><span>You ran</span>{text}</header>}{answer?.text && <pre className={answer.bad ? 'bad' : undefined}>{answer.text}</pre>}</div>;
+  return <div className="ran">{text && <header><span>!</span> {text}</header>}{answer?.text && <pre className={answer.bad ? 'bad' : undefined}>{answer.text}</pre>}</div>;
 }
 
 function Local({ text, answer }: { text: string; answer?: { text: string; bad: boolean } }) {
@@ -202,7 +239,7 @@ function Local({ text, answer }: { text: string; answer?: { text: string; bad: b
   );
 }
 
-const Other = memo(function Other({ item, source, last }: { item: Exclude<Item, Did>; source: string; last: () => string }): ReactNode {
+const Other = memo(function Other({ item, still, source, last }: { item: Exclude<Item, Did>; still: string; source: string; last: () => string }): ReactNode {
   switch (item.kind) {
     case 'you':
       return (
@@ -219,13 +256,13 @@ const Other = memo(function Other({ item, source, last }: { item: Exclude<Item, 
     case 'shell': return <Ran text={item.text} answer={item.answer} />;
     case 'say': return <Prose text={item.text} />;
     case 'cut':
-      return <details className="cut"><summary>Earlier messages were summed up<span className="arrow"><Icon name="chevron" size={12} /></span></summary><Prose text={item.text} /></details>;
+      return <details className="cut"><summary>Conversation compacted<span className="arrow"><Icon name="chevron" size={12} /></span></summary><Prose text={item.text} /></details>;
     case 'note': return <p className="aside-note">{item.text}</p>;
     case 'trouble': return <p className="aside-note bad" role="alert">{item.text}</p>;
-    case 'recap': return <div className="recap"><Prose text={`Recap: ${item.text}`} /></div>;
-    case 'time': return <div className="ended"><button className="flat" onClick={() => copyText(last())}>Copy answer</button><span>Took {lengthOf(item.ms)}</span></div>;
+    case 'recap': return <div className="recap"><Prose text={`recap: ${item.text}`} /></div>;
+    case 'time': return <div className="ended"><button className="flat" onClick={() => copyText(last())}>Copy answer</button><span>{[lengthOf(item.ms), item.when ? `done ${doneAt(item.when)}` : '', still].filter(Boolean).join(' · ')}</span></div>;
     case 'link': return <p className="aside-note"><Web url={item.url}>{item.name}</Web></p>;
-    case 'think': return <div className="steps"><Thought text={item.text} /></div>;
+    case 'think': return <div className="steps"><Thought item={item} /></div>;
   }
 });
 
@@ -263,10 +300,23 @@ export function Reading({ talk, home, name, onFocus }: { talk: Talk; home: strin
   const top = useRef(0);
   const before = useRef<{ height: number; from: number } | null>(null);
   const { items, seen, asks } = talk;
-  const working = seen.working !== null || asks.length > 0;
-  const flows = talk.flows.running.length;
+  const busy = seen.working !== null || asks.length > 0;
+  // What came of the last step may be in Claude's file a moment after it stopped.
+  const [lately, setLately] = useState(false);
+  useEffect(() => {
+    if (busy) return setLately(true);
+    const t = setTimeout(() => setLately(false), 1000);
+    return () => clearTimeout(t);
+  }, [busy]);
+  const working = busy || lately;
   const plan = asks.find((a) => a.step.act === 'plan');
   const groups = useMemo(() => grouped(items), [items]);
+  /** The command that the terminal shows running. It may have cut its end off. */
+  const { running } = seen;
+  const bare = (t: string) => t.replace(/\s+/g, '');
+  const runs = running && items.findLast((i): i is Did => i.kind === 'step' && i.act === 'run' && !i.done && bare(i.target).startsWith(bare(running.command.replace(/…$/, ''))));
+  /** Claude's terminal does not show these yet: a question that is in the box, and a message that was not sent yet. */
+  const early = (i: Did) => !i.done && ((i.act === 'plan' && !!plan) || (i.act === 'ask' && working) || (i.act === 'told' && !i.target));
   const source = talk.source ?? '';
   const [real, setReal] = useState(realOf.get(home) ?? home);
   useEffect(() => {
@@ -343,15 +393,15 @@ export function Reading({ talk, home, name, onFocus }: { talk: Talk; home: strin
         )}
         {groups.map((g) => {
           if ('steps' in g) {
-            const steps = g.steps.filter((i) => !(plan && i.kind === 'step' && i.act === 'plan' && !i.done));
-            return steps.length > 0 && <div key={g.key} className="steps">{steps.map((i) => (i.kind === 'think' ? <Thought key={i.key} text={i.text} /> : flowOf(i.done?.body) ? <FlowLine key={i.key} talk={talk} item={i} /> : i.act === 'flowend' ? <FlowEnd key={i.key} talk={talk} item={i} source={source} /> : <StepRow key={i.key} item={i} working={working} home={home} real={real} source={source} />))}</div>;
+            const steps = g.steps.filter((i) => i.kind === 'think' || !early(i));
+            return steps.length > 0 && <div key={g.key} className="steps">{steps.map((i) => (i.kind === 'think' ? <Thought key={i.key} item={i} /> : flowOf(i.done?.body) ? <FlowLine key={i.key} talk={talk} item={i} /> : i.act === 'flowend' ? <FlowEnd key={i.key} item={i} source={source} /> : <StepRow key={i.key} item={i} working={working} live={i === runs ? running ?? undefined : undefined} home={home} real={real} source={source} />))}</div>;
           }
           if ('answers' in g) return <Answers key={g.key} list={g.answers} />;
-          return <Other key={g.key} item={g.item} source={source} last={answerBefore(g.key)} />;
+          return <Other key={g.key} item={g.item} still={g.item === items.at(-1) ? seen.still : ''} source={source} last={answerBefore(g.key)} />;
         })}
         {plan && <Plan step={plan.step} />}
-        {seen.working !== null && <div className="busy" role="status"><span className="moon" /><span>{seen.working || 'Working'}</span></div>}
-        {seen.working === null && !asks.length && flows > 0 && <div className="busy" role="status"><span className="moon" /><span>Waiting for {flows} workflow{flows > 1 ? 's' : ''} to finish</span></div>}
+        {seen.working !== null && <div className="busy" role="status" aria-label={seen.working || 'Claude works'}><span className="moon" /><span>{seen.working}</span></div>}
+        {seen.working === null && !asks.length && seen.waits && <div className="busy" role="status"><span className="moon" /><span>{seen.waits}</span></div>}
       </div>
     </div>
   );

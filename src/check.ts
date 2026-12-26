@@ -3,6 +3,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { readAgain, reading } from './check-reading';
+import { words } from './check-words';
 import { Defaults } from './Dialogs';
 import * as engine from './engine';
 import { ageBar, apply, difference, newProject, nothing, recentProjects, type Saved, type Tab } from './model';
@@ -601,7 +602,8 @@ export async function run(folder: string, isFirst: boolean): Promise<void> {
   let failed: string | null = null;
   try {
     const done = (what: string) => void passed.push(what);
-    if (folder.includes('armstrong-reading-')) await (isFirst ? reading(folder, done) : readAgain(done));
+    if (folder.includes('armstrong-words-')) await words(folder, done);
+    else if (folder.includes('armstrong-reading-')) await (isFirst ? reading(folder, done) : readAgain(done));
     else await (isFirst ? first(folder, done) : second(done));
   } catch (e) {
     failed = e instanceof Error ? e.message : String(e);

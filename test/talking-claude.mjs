@@ -1,11 +1,12 @@
 // The stand-in again, now with a screen like Claude's own: a box to type in, a list of commands, questions
 // and screens of its own. It also writes the same files and reports at the same web addresses.
-// What it does with a message: "run", "edit", "ask", "plan", "long", "longer", "request", "recap", "many", "markdown", "flow" and "crash" begin with that word. The rest it answers.
+// What it does with a message: "run", "auto", "retry", "helper", "words", "edit", "ask", "plan", "long", "longer", "request", "recap", "many", "markdown", "flow" and "crash" begin with that word. The rest it answers.
 // It has a side chat too (/btw), with Claude's keys: Ctrl+X Tab to go in and out, Ctrl+X X to close, Esc to hide.
 // As in full screen, the first one is a column at the right. The next one is a frame above its box, and so on.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import { sample } from './words.mjs';
 
 const COMMANDS = [
   ['add-dir', 'Add a working directory', '<path>'], ['btw', 'Ask a quick side question', '<question>'], ['clear', 'Start a new session with empty context', '', 'reset', 'new'], ['compact', 'Free up context'],
@@ -26,6 +27,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const hints = () => COMMANDS.filter(([n]) => n !== 'cloud').map(([name, description, argumentHint = '', ...aliases]) => ({ name, description, argumentHint, ...(aliases.length ? { aliases } : {}) }));
 
 export function talk({ session, newSession, file, report, leave, settings, earlier }) {
+  const here = fs.realpathSync.native(process.cwd()); // Claude follows links.
   const out = process.stdout;
   const urls = (event) => (settings.hooks?.[event] ?? []).flatMap((m) => m.hooks.map((h) => h.url));
   let input = '';
@@ -33,7 +35,10 @@ export function talk({ session, newSession, file, report, leave, settings, earli
   let log = [];
   let mode = 0;
   let doing = null; // The word above its box while it works.
-  let dialog = null; // { head, choices, pick }
+  let line = null; // Another line in the place of that one, such as that it tries again.
+  let running = null; // A command that runs: its rows.
+  let helpers = []; // The rows below its box.
+  let dialog = null; // { head, choices, pick }, and `at` when its choices have no numbers.
   let own = null; // A screen of its own.
   let menu = -1;
   let queue = [];
@@ -47,14 +52,14 @@ export function talk({ session, newSession, file, report, leave, settings, earli
 
   const note = (line, chain = true) => {
     const uuid = crypto.randomUUID();
-    fs.appendFileSync(file(), `${JSON.stringify({ ...(chain ? { parentUuid: last, uuid } : {}), type: line.type, timestamp: new Date().toISOString(), sessionId: session(), cwd: process.cwd(), ...line })}\n`);
+    fs.appendFileSync(file(), `${JSON.stringify({ ...(chain ? { parentUuid: last, uuid } : {}), type: line.type, timestamp: new Date().toISOString(), sessionId: session(), cwd: here, ...line })}\n`);
     if (chain) last = uuid;
   };
   /** Tells what it does, and waits for the answer. Gives nothing when it was cut off. */
   const tell = async (event, more, signal) => {
     let said = null;
     for (const url of urls(event)) {
-      const body = JSON.stringify({ hook_event_name: event, session_id: session(), cwd: process.cwd(), permission_mode: 'default', effort: { level: 'medium' }, ...more });
+      const body = JSON.stringify({ hook_event_name: event, session_id: session(), cwd: here, permission_mode: 'default', effort: { level: 'medium' }, ...more });
       said = await post(url, body, signal).then((t) => (t ? JSON.parse(t) : null)).catch(() => null);
     }
     return said;
@@ -73,9 +78,10 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     const { columns: wide, rows: high } = out;
     const rows = [' ▐▛███▛█   Claude Code v9.9.9', '▝▜██████▀  Haiku 5.5 · Claude Max', `  ▝▝ ▝▝    ${process.cwd()}`, '', ...log.flatMap((l) => l.split('\n')).map((l) => l.slice(0, wide - 12)), '']; // Some letters are two places wide.
     if (own) rows.push('▔'.repeat(wide - 1), ...own);
-    else if (dialog) rows.push('─'.repeat(wide - 1), ...dialog.head, ...dialog.choices.map((c, i) => ` ${i ? ' ' : '❯'} ${i + 1}. ${c}`), '', ' Esc to cancel · Tab to amend');
+    else if (dialog) rows.push('─'.repeat(wide - 1), ...dialog.head, ...dialog.choices.map((c, i) => ` ${i === (dialog.at ?? 0) ? '❯' : ' '} ${dialog.at === undefined ? `${i + 1}. ` : ''}${c}`), '', ' Esc to cancel · Tab to amend');
     else {
-      if (doing) rows.push(`✻ ${doing}… (1s · ↓ 12 tokens)`, '');
+      if (running) rows.push(...running, '');
+      if (doing) rows.push(line ?? `✻ ${doing}… (1s · ↓ 12 tokens)`, '');
       if (side && !side.hidden && !side.column) rows.push(...sideRows(wide - 1), '');
       if (showsList()) {
         const all = fits();
@@ -87,6 +93,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
       rows.push('─'.repeat(wide - 1), ...(input ? typed.map((l, i) => `${i ? ' ' : '❯'} ${l}`) : ['❯ \x1b[2mTry "fix the tests"\x1b[22m']), '─'.repeat(wide - 1));
       // As in Claude: the cursor is in the side chat, so Esc does not stop the work.
       rows.push(`  ${MODES[mode]} on${doing && !side?.focused ? ' · esc to interrupt' : doing ? '' : ' · ? for shortcuts'}`);
+      if (helpers.length) rows.push('', '  ● main', ...helpers.map((h) => `  ${process.platform === 'win32' ? '( )' : '◯'} ${h}`));
     }
     let shown = rows.slice(-high + 1);
     // Beside the conversation, from the top down to its box.
@@ -191,16 +198,16 @@ export function talk({ session, newSession, file, report, leave, settings, earli
 
   /* ---------- What it does ---------- */
 
-  const result = (id, content, toolUseResult, is_error) => note({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error }] }, toolUseResult });
+  const result = (id, content, toolUseResult, is_error, more = {}) => note({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error }] }, toolUseResult, ...more });
   const uses = (id, name, inputs) => note({ type: 'assistant', message: { role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id, name, input: inputs }] } });
 
   /** Its own question, and the same question at the web address. The first answer counts. Null is no. */
-  async function may(name, inputs, head, choices) {
+  async function may(name, inputs, head, choices, at) {
     report('waiting');
     const cut = new AbortController();
     let pick;
     const here = new Promise((r) => { pick = r; });
-    dialog = { head, choices, pick: (n) => pick(n) };
+    dialog = { head, choices, at, pick: (n) => pick(n) };
     draw();
     const there = tell('PermissionRequest', { tool_name: name, tool_input: inputs }, cut.signal).then((r) => r?.hookSpecificOutput?.decision);
     const said = await Promise.race([here, there.then((d) => (d ? { allow: d.updatedInput ?? inputs } : here))]);
@@ -219,11 +226,17 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     uses(id, name, inputs);
     const yes = ask ? await may(name, inputs, ...ask) : { inputs };
     if (!yes) {
-      result(id, 'The user doesn\'t want to proceed with this tool use.', 'User rejected tool use', true);
+      result(id, 'The user doesn\'t want to proceed with this tool use. STOP what you are doing and wait for the user to tell you how to proceed.', 'User rejected tool use', true, { toolDenialKind: 'user-rejected', toolDenialBeforeRun: true, toolDenialByPerson: true });
       note({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
       return null;
     }
+    // Claude calls it by another name while it runs, and counts.
+    if (name === 'Bash' && !ask) {
+      running = ['● Testing it all · 2s', `  ⎿  $ ${inputs.command} (3s · 3 lines)`, '     (ctrl+b to run in background)'];
+      draw();
+    }
     await wait(ask ? 50 : 700);
+    running = null;
     const [text, value] = done(yes.inputs);
     await tell('PostToolUse', { tool_name: name, tool_input: yes.inputs, tool_response: value, tool_use_id: id });
     result(id, text, value);
@@ -246,6 +259,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
   /** What the last agent of a phase waits for: that you say so. */
   let goOn = null;
   let flows = 0;
+  let flowsGoing = 0;
   async function flow(asks) {
     const [run, task] = [`wf_test-${++flows}${crypto.randomUUID().slice(0, 4)}`, `w${crypto.randomUUID().slice(0, 8)}`];
     const script = `// Counts.\nexport const meta = { name: 'count-fruit', description: 'Counts the fruit', phases: [{ title: 'Look', detail: 'one agent per fruit' }, { title: 'Sum up' }] }\n`;
@@ -278,6 +292,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
       return ['Workflow launched in background.', { status: 'async_launched', taskId: task, taskType: 'local_workflow', workflowName: 'count-fruit', runId: run, summary: 'Counts the fruit', transcriptDir: agents, scriptPath: '' }];
     });
     if (!ran) return;
+    flowsGoing++;
     void (async () => {
       const [apple, pear] = [starts('look:apple', 'Look'), starts('look:pear', 'Look')];
       ends(apple, 'An apple is red.');
@@ -288,7 +303,8 @@ export function talk({ session, newSession, file, report, leave, settings, earli
       ends(sum, 'Two kinds of fruit.');
       fs.mkdirSync(`${home}/workflows`, { recursive: true });
       fs.writeFileSync(`${home}/workflows/${run}.json`, JSON.stringify({ runId: run, taskId: task, status: 'completed', workflowName: 'count-fruit', summary: 'Counts the fruit', startTime: began, durationMs: Date.now() - began, totalTokens: 3600, phases: [{ title: 'Look', detail: 'one agent per fruit' }, { title: 'Sum up' }], workflowProgress: seen }));
-      const told = `<task-notification>\n<task-id>${task}</task-id>\n<status>completed</status>\n<summary>Dynamic workflow "Counts the fruit" completed</summary>\n<result>"There are **two** kinds."</result>\n<diagnostics>${agents}/journal.jsonl</diagnostics>\n</task-notification>`;
+      flowsGoing--;
+      const told = `<task-notification>\n<task-id>${task}</task-id>\n<status>completed</status>\n<summary>Dynamic workflow "Counts the fruit" completed</summary>\n<result>"There are **two** kinds."</result>\n<usage><duration_ms>8400</duration_ms></usage>\n<diagnostics>${agents}/journal.jsonl</diagnostics>\n</task-notification>`;
       if (!doing) return void message(told);
       queue.push(told);
       note({ type: 'queue-operation', operation: 'enqueue', content: told }, false);
@@ -296,10 +312,10 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     await say('Started it.');
   }
 
-  const file1 = `${fs.realpathSync.native(process.cwd())}/notes.txt`;
+  const file1 = `${here}/notes.txt`;
   async function answer(text) {
     const word = /^\w+/.exec(text)?.[0];
-    if (text.startsWith('<task-notification>')) await say('The workflow is done.');
+    if (text.startsWith('<task-notification>')) await say(text.includes('Agent "') ? 'The helper is done.' : 'The workflow is done.');
     else if (word === 'flow') await flow(/ ask$/.test(text));
     else if (text === 'go on') {
       await say('Going on.');
@@ -308,6 +324,31 @@ export function talk({ session, newSession, file, report, leave, settings, earli
       const command = text.slice(4);
       const ran = await step('Bash', { command, description: 'What it is for' }, / ask$/.test(text) && [['Bash command', '', `   ${command}`, '   What it is for', '', ' Do you want to proceed?'], ['Yes', 'Yes, and don\'t ask again for this command', 'No']], () => ['one\ntwo', { stdout: 'one\ntwo', stderr: '' }]);
       if (ran) await say('It ran.');
+    } else if (word === 'auto') {
+      // In auto mode, when its check does not work, its question has no numbers, and No is marked.
+      const command = text.slice(5);
+      const cut = '╌'.repeat(40);
+      const head = [' Bash command', ' What it is for', '', cut, ` ${command}`, cut, '', ' Auto mode can\'t check actions in this session, so this one needs your approval', '', ' Do you want to proceed?'];
+      if (await step('Bash', { command, description: 'What it is for' }, [head, ['No', 'Yes'], 0], () => ['ok', { stdout: 'ok', stderr: '' }])) await say('It ran after all.');
+    } else if (word === 'retry') {
+      line = '✻ API error · retrying in 1s · attempt 1/10';
+      draw();
+      await wait(1500);
+      line = null;
+      await say('Back again.');
+    } else if (word === 'helper') {
+      await step('Agent', { description: 'Look around', prompt: 'Look at all of it', subagent_type: 'Explore', run_in_background: true }, null, () => ['Async agent launched successfully.', { isAsync: true, status: 'async_launched', agentId: 'a1', description: 'Look around' }]);
+      helpers = ['Explore          Look around                    0s · ↑ 1.2k tokens'];
+      void new Promise((r) => { goOn = r; }).then(() => {
+        helpers = [];
+        const told = '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "Look around" finished</summary>\n<result>All **fine**.</result>\n<usage><duration_ms>8400</duration_ms></usage>\n</task-notification>';
+        queue.push(told);
+        note({ type: 'queue-operation', operation: 'enqueue', content: told }, false);
+      });
+      await say('It looks.');
+    } else if (word === 'words') {
+      for (const l of sample(here).lines) note(l);
+      await say('All of them.');
     } else if (word === 'edit') {
       const inputs = { file_path: file1, old_string: 'old words', new_string: 'new words' };
       const hunk = { oldStart: 3, oldLines: 2, newStart: 3, newLines: 2, lines: [' kept', '-old words', '+new words'] };
@@ -318,7 +359,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
       if (said) await say(`You chose ${JSON.stringify(said.answers)}`);
     } else if (word === 'plan') {
       const plan = '# The plan\n\n1. First\n2. Then\n';
-      if (await step('ExitPlanMode', { plan }, [[' Ready to code?', '', ' Here is Claude\'s plan:', '', ' Would you like to proceed?'], ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change']], () => ['User has approved your plan.', { plan, isAgent: false }])) await say('I will begin.');
+      if (await step('ExitPlanMode', { plan }, [[' Ready to code?', '', ' Here is Claude\'s plan:', '', ' Would you like to proceed?'], ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change']], () => ['User has approved your plan.', { plan, isAgent: false, filePath: `${here}/plans/first.md` }])) await say('I will begin.');
     } else if (word === 'long' || word === 'longer') {
       await wait(60);
       for (let i = 0; i < (word === 'long' ? 50 : 300) && !stopped; i++) await wait(100);
@@ -362,6 +403,8 @@ export function talk({ session, newSession, file, report, leave, settings, earli
       input = text;
     } else {
       note({ type: 'system', subtype: 'turn_duration', durationMs: Date.now() - began });
+      const waits = helpers.length ? '1 background agent' : flowsGoing ? `${flowsGoing} dynamic workflow${flowsGoing > 1 ? 's' : ''}` : '';
+      log.push(waits ? `✻ Waiting for ${waits} to finish` : `✻ Baked for 1s · done 10:00 AM${/ behind$/.test(text) ? ' · 1 shell still running' : ''}`);
       await tell('Stop', {});
     }
     report('idle');
@@ -421,6 +464,10 @@ export function talk({ session, newSession, file, report, leave, settings, earli
       if (k === '\x1b') { own = null; command('model', '', 'Kept model as `Haiku 5.5`'); }
     } else if (dialog) {
       if (k === '\x1b') dialog.pick(null);
+      else if (dialog.at !== undefined) {
+        if (k === '\r') dialog.pick(dialog.at);
+        else if (k === '\x1b[A' || k === '\x1b[B') dialog.at = Math.max(0, Math.min(dialog.choices.length - 1, dialog.at + (k === '\x1b[A' ? -1 : 1)));
+      }
       else if (dialog.choices[k - 1]) dialog.pick(k - 1);
     } else if (k === '\x1b') {
       if (doing) stopped = true;
