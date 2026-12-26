@@ -63,7 +63,8 @@ export function hear({ root }) {
     if (data.includes(3)) process.exit();
     if (String(data).includes('\r')) words = 'IT WAS SENT'; // This must never come.
     if (!/^ +$/.test(String(data))) return;
-    quick = Date.now() - last < 150 ? quick + data.length : 1;
+    // A slow computer hands over the keys late, and more of them at once.
+    quick = (Date.now() - last < 700 ? quick : 0) + data.length;
     last = Date.now();
     if (state) return;
     if (quick >= 6) return void listen();
