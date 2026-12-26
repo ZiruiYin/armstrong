@@ -265,7 +265,13 @@ export function talk({ session, newSession, file, report, leave, settings, earli
       Object.assign(agent, { state: 'done', resultPreview: said, durationMs: Date.now() - agent.startedAt });
       jot({ type: 'result', key: agent.key, agentId: agent.agentId, result: said });
     };
-    const ask = [[' Run a dynamic workflow?', '', '  Counts the fruit', '', '  Phases:', '    1. Look — one agent per fruit', '    2. Sum up', '', '  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your usage', '  limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.', ''], ['Yes, run it', 'View raw script', 'No']];
+    // As the real one, in as many lines as it needs.
+    const warning = ['  Dynamic'];
+    for (const word of 'workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.'.split(' ')) {
+      if (`${warning.at(-1)} ${word}`.length > out.columns - 6) warning.push(`  ${word}`);
+      else warning[warning.length - 1] += ` ${word}`;
+    }
+    const ask = [[' Run a dynamic workflow?', '', '  Counts the fruit', '', '  Phases:', '    1. Look — one agent per fruit', '    2. Sum up', '', ...warning, ''], ['Yes, run it', 'View raw script', 'No']];
     const ran = await step('Workflow', { script }, asks && ask, () => {
       fs.mkdirSync(agents, { recursive: true });
       jot({ type: 'launched' });
