@@ -1,48 +1,38 @@
 # Armstrong
 
-A window for your Claude Code sessions. Type `armstrong`: your projects and tabs are as you left them.
-Every tab is a real PowerShell (or your Mac's shell) running the real Claude.
+Armstrong is an app that lets you jump straight into your projects, organize and manage Claude Code sessions, and
+browse and select the plugins, MCP servers and skills each session needs.
 
-- `FEATURES.md`: what it does, and what changed
-- `SPEC.md`: how it works
-- `PLAN.md`: the order it was built in
+It has [other features](FEATURES.md) too, such as Recite mode: think out loud and ramble as much as you want, and
+Armstrong organizes your thoughts into a coherent prompt.
 
-It needs [Claude Code](https://claude.com/claude-code), installed and logged in.
+## Install on Windows
 
-## Two builds, one program
+**Prerequisites:** Windows 11, and [Claude Code](https://claude.com/claude-code) installed and logged in.
 
-Nearly everything is shared. What belongs to one system sits apart:
+1. In PowerShell, run:
 
-| | Windows | Mac |
-|---|---|---|
-| Code | `src-tauri/src/platform/windows.rs` | `src-tauri/src/platform/macos.rs` |
-| Build settings | `src-tauri/tauri.windows.conf.json` | `src-tauri/tauri.macos.conf.json` |
-| Install | `installers/windows/install.ps1` | `installers/mac/install.sh` |
-| Automatic build | `.github/workflows/windows.yml` | `.github/workflows/mac.yml` |
-| Download | `Armstrong-windows.zip` | `Armstrong-mac.zip` |
+   ```powershell
+   irm https://github.com/ZiruiYin/armstrong/releases/latest/download/Armstrong-windows.zip -OutFile Armstrong-windows.zip
+   Expand-Archive Armstrong-windows.zip -Force
+   powershell -ExecutionPolicy Bypass -File Armstrong-windows\install.ps1
+   ```
 
-## Build it yourself
+2. Open a new PowerShell and type `armstrong`.
 
-You need Node 22 or later and Rust. Windows also needs the C++ Build Tools, and a Mac needs Xcode's
-command line tools. Each system can only build its own version.
+## Install on a Mac
 
-| | |
-|---|---|
-| `npm install` | Once |
-| `npm run dev` | Run it while changing it |
-| `npm run build` | Build it |
-| `npm test` | Check everything that needs no window |
-| `npm run test:app` | Open the built program with a stand-in for Claude and check every feature |
-| `npm run test:words` | For a new version of Claude: does Reading still say the same as its terminal? |
+**Prerequisites:** macOS 12 or later, and [Claude Code](https://claude.com/claude-code) installed and logged in.
 
-Then install it:
+1. In Terminal, run:
 
-```
-powershell -ExecutionPolicy Bypass -File installers\windows\install.ps1    # Windows
-sh installers/mac/install.sh                                               # Mac
-```
+   ```sh
+   curl -LO https://github.com/ZiruiYin/armstrong/releases/latest/download/Armstrong-mac.zip
+   unzip -o Armstrong-mac.zip
+   sh Armstrong-mac/install.sh
+   ```
 
-In a PowerShell that refuses to run `npm`, type `npm.cmd` instead.
+2. If it prints an `export PATH` line, add that line to `~/.zprofile`.
+3. Open a new terminal and type `armstrong`.
 
-A downloaded Mac version is not signed with a paid Apple account. The first time, macOS asks you to allow
-it in System Settings, Privacy & Security.
+Linux is not supported yet.
