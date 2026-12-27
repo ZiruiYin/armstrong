@@ -182,7 +182,7 @@ Claude can start many agents at once, in phases: a workflow. While it runs, you 
 ## Changes
 
 - **README** (2026-12-26): it now says what Armstrong is and how to install it on Windows and on a Mac. How to build it
-  yourself moved to `SPEC.md`.
+  yourself moved to `SPEC.md`, which has a made-up home folder in its examples now.
 - **0.8.1** (2026-12-26): **Reading uses the terminal's words**, letter for letter, and none of its own. Fixed: a command
   that did not run could look like one that failed, and did not say why, such as "Blocked by auto mode". Not there at all
   were what ended in the background, which files Claude was given, hooks that failed, messages from other sessions, that

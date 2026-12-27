@@ -28,7 +28,7 @@ installer for other people, and any of canvas-ide's drawing features.
 | Where you type `armstrong` | Makes no difference. It always opens the same way |
 | Sessions list | The same list as `/resume`, including sessions started outside Armstrong |
 | Plugins, MCP servers and skills | Tick boxes, then **Save Selection** restarts that session with the change |
-| Root folder | The first time, one project opens at your home folder, `C:\Users\zirui` |
+| Root folder | The first time, one project opens at your home folder, `C:\Users\you` |
 | Opening a project | + lists the 10 most recent projects, then **Choose Folder**. Their settings are kept |
 | What a project opens with | Its most recent session, not a new one |
 | Plugins loaded from a folder | **Add plugin folder** gives them a tick box too (`--plugin-dir`) |
@@ -72,7 +72,7 @@ is your current setting (`"tui": "fullscreen"`).
 ## 4. Behaviour
 
 ### Opening
-1. `armstrong.exe` sits in `C:\Users\zirui\.local\bin`, which is already on your PATH. PowerShell
+1. `armstrong.exe` sits in `C:\Users\you\.local\bin`, which is already on your PATH. PowerShell
    gets its prompt back straight away.
 2. If Armstrong is already open, a window comes to the front: one you can already see, or else the
    one you used last. There is never a second Armstrong, only more windows of the same one.
@@ -410,7 +410,7 @@ The previous copy is kept, and used if the file is damaged.
     "skillsFolder": "C:\\path\\to\\skills", // only when it is not Claude's own
     "lastChoice": { "skills": {}, "plugins": {}, "folders": {}, "servers": { "notes": false } }, // what the next project you add begins with
     "projects": [{
-      "id": "p1", "name": "zirui", "path": "C:\\Users\\zirui", "open": true, "window": "main",
+      "id": "p1", "name": "you", "path": "C:\\Users\\you", "open": true, "window": "main",
       "unlisted": false, // true: not on the list behind +
       "defaults": { "skills": { "fireworks-tech-graph": true }, "plugins": {}, "folders": {}, "servers": {} },
       "tabs": [{ "id": "t1", "sessionId": "<session id>" }], "activeTab": "t1",
