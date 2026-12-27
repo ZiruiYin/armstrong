@@ -1,5 +1,6 @@
 [package]
 name = "armstrong"
+license = "MIT"
 version = "0.0.0" # The real version is in ../package.json.
 edition = "2024"
 publish = false

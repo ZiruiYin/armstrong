@@ -184,6 +184,7 @@ A workflow is a script with which Claude runs many agents at once, in phases. Wa
 
 - **Documentation** (2026-12-26): a shorter README with the steps to install on Windows and Mac, and clearer documents.
   Building from source is described in `SPEC.md`. Each release page shows only what is new in that version.
+  Armstrong has the MIT license.
 - **0.8.1** (2026-12-26): **Reading uses the same words as Claude's terminal.**
   - New in Reading: why a command did not run (such as "Blocked by auto mode"), what ended in the background, files given
     to Claude, failed hooks, messages from other sessions, retries after an error, how long a command has been running, and

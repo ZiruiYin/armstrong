@@ -36,3 +36,7 @@ Armstrong organizes your thoughts into a coherent prompt.
 3. Open a new terminal and type `armstrong`.
 
 Linux is not supported yet.
+
+## License
+
+[MIT](LICENSE)
