@@ -1,261 +1,245 @@
 # Armstrong features
 
-**Version 0.8.1.** Works on Windows. On a Mac, 0.8.1 was built and passed the automatic check. Nobody has used it on a
-Mac with real Claude.
+**Version 0.8.1**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
+version.
 
-This is the list of what Armstrong does. It is updated in the same commit as every change.
-
-Marks: **works** (tried on that system), **checked** (the automatic check passed there, with a stand-in for
-Claude), **built, not tried**, **not built yet**.
+| Mark | Meaning |
+|---|---|
+| **works** | Tried on that system |
+| **checked** | Passes the automatic test on that system, which uses a stand-in for Claude |
+| **untested** | Included, but not tested on that system yet |
 
 ## Window
 
 | Feature | Windows | Mac |
 |---|---|---|
-| `armstrong` opens it from any folder, always the same way | works | built, not tried |
-| More windows: the button next to the gear, or Ctrl+Shift+N (Cmd+N on a Mac). Drag one to another screen or desktop | checked | built, not tried |
-| The X of one of several windows closes its projects; they wait under + | checked | built, not tried |
-| Close all windows: a button when there is more than one, or Ctrl+Shift+Q (Cmd+Q on a Mac). They all come back next time | checked | built, not tried |
-| A window comes back on the virtual desktop it was on | works | not possible |
-| Typing the command again brings a window forward: one you can already see, or the one you used last | built, not tried | built, not tried |
-| Comes back with the same projects, tabs and layout, also after a crash | works | checked |
-| Warns before closing if Claude is working, about the sessions that would stop | works | checked |
-| Version number at the top right | works | checked |
-| Gear at the top right, next to the version: Settings | works | checked |
-| Text size: Ctrl (Cmd on Mac) with +, - or 0 | works | built, not tried |
-| A flat look: the open project and tab are black, gold is what to press next, on is a full moon and off a thin one | checked | built, not tried |
+| Type `armstrong` in any folder to open it | works | untested |
+| Several windows: the button next to the gear, or Ctrl+Shift+N (Cmd+N on a Mac). Each can go on another screen or desktop | checked | untested |
+| Closing one of several windows closes its projects. They stay in the list under + | checked | untested |
+| Close all windows: a button when more than one is open, or Ctrl+Shift+Q (Cmd+Q on a Mac). All of them come back next time | checked | untested |
+| Windows return to the virtual desktop they were on | works | not possible |
+| Typing `armstrong` again brings an open window to the front: a visible one, or the one used last | untested | untested |
+| Projects, tabs and layout come back next time, also after a crash | works | checked |
+| A warning before closing while Claude is working, with the sessions that would stop | works | checked |
+| The version number, at the top right | works | checked |
+| Settings, behind the gear at the top right | works | checked |
+| Text size: Ctrl (Cmd on a Mac) with +, - or 0 | works | untested |
+| A flat look: black marks the open project and tab, gold the next thing to press. A full moon is on, a thin one is off | checked | untested |
 
 ## Projects (top bar)
 
 | Feature | Windows | Mac |
 |---|---|---|
 | A tab for each project folder | works | checked |
-| A project is open in one window only. Opening it in another goes to the window that has it | checked | built, not tried |
-| Hold Ctrl (Cmd on a Mac) to number the projects from left to right, and press 1 to 9 to go to one. Each window counts its own | works | built, not tried |
-| Drag a project tab to another place in the row; the order comes back next time | works | built, not tried |
-| + lists your 10 most recent projects. Picking one brings it back with its settings, folders and tabs | works | checked |
-| The x next to a closed project takes it off that list. Choose Folder brings it back as it was | checked | built, not tried |
-| Choose Folder, under that list, opens File Explorer's (or Finder's) folder window | built, not tried | built, not tried |
-| Opening a project brings up its most recent session; a new one only if it has none | works | checked |
-| Gear: starting plugins, MCP servers and skills for new sessions | works | built, not tried |
-| A moved folder keeps its tab, and offers Find folder or Remove project | works | built, not tried |
+| A project is open in one window at a time. Opening it in another window goes to the one that has it | checked | untested |
+| Hold Ctrl (Cmd on a Mac) to number the projects, and press 1 to 9 to jump to one. Each window has its own numbers | works | untested |
+| Drag project tabs into any order. The order is kept | works | untested |
+| + lists the 10 most recent projects. Picking one restores its settings, folders and tabs | works | checked |
+| The x next to a closed project takes it off that list. Choose Folder brings it back as it was | checked | untested |
+| Choose Folder, below that list, opens the system's own folder window | untested | untested |
+| A project opens on its most recent session, or on a new one if it has none | works | checked |
+| The gear sets the plugins, MCP servers and skills that new sessions start with | works | untested |
+| When a folder was moved, its tab stays and offers Find folder or Remove project | works | untested |
 
 ## Reading and writing (in a session)
 
-The real Claude still runs in its own terminal, behind this. **Terminal**, next to the title, shows it at any time.
+The real Claude runs in its own terminal behind this view. **Terminal**, next to the title, shows it at any time.
 
 | Feature | Windows | Mac |
 |---|---|---|
-| What Claude says is text to read, with headings, lists, tables and code. It appears while Claude writes it | works | built, not tried |
-| Each step is one closed line: what Claude ran, read or changed, and how it went. Open it to see everything | works | built, not tried |
-| It says all of this in the words of Claude's terminal, also why something did not run, and what Claude Code says in between | works | built, not tried |
-| What only the terminal tells is there too: that Claude tries again, how long a command runs, what it waits for or left running | works | built, not tried |
-| A row on the box for each helper that works in the background, as below Claude's own box | works | built, not tried |
-| Uses the whole width of the window | works | built, not tried |
-| Highlight text to copy it, in the conversation and in the terminal | works | built, not tried |
-| A box to type in. Shift+Enter makes a new line, and all other keys go to Claude as before | works | built, not tried |
-| `/` lists all of Claude's commands and your skills, with what they do, also by their other names | works | built, not tried |
-| A `/` in the middle of a message lists them too, and the one you pick goes there | works | built, not tried |
-| `@` lists the files of the project; `/add-dir` lists folders; `!` runs a shell command | works | built, not tried |
-| Enter after a whole file name, such as `@notes.txt`, sends the message | checked | built, not tried |
-| Files have short names, and the up arrow knows what you typed before, also when the project folder is a link | checked | built, not tried |
-| Paste a picture into the box | works | built, not tried |
-| Drop files on the window to give them to Claude | built, not tried | built, not tried |
-| Claude's questions are asked in the box, with Claude's own answers. Or say no in your own words | works | built, not tried |
-| Plans are shown to read. Accept them, or say what to change | works | built, not tried |
-| Messages you send while Claude works wait above the box; the up arrow takes them back | works | built, not tried |
-| Esc stops Claude. Esc twice goes back to an earlier message | works | built, not tried |
-| The mode, the model and the effort are under the box. Click to change them | works | built, not tried |
-| Claude's own screens, such as `/model`, `/resume` and `/usage`, open as Claude draws them, and then you are back | works | built, not tried |
-| A pull request that Claude made is a link, as in Claude | checked | built, not tried |
-| Claude's recap, after you were away for a while, is a quiet grey text that begins with "recap:" | checked | built, not tried |
-| A long conversation opens at its end, and the rest comes when you scroll up | checked | built, not tried |
+| Claude's answers as readable text, with headings, lists, tables and code, while Claude writes them | works | untested |
+| Each step is one closed line: what Claude ran, read or changed, and the result. Open it for the details | works | untested |
+| The same words as in Claude's terminal, including why something did not run, and Claude Code's own notices | works | untested |
+| Live status from the terminal: retries, how long a command has been running, what Claude waits for or left running | works | untested |
+| A row on the box for each helper that works in the background | works | untested |
+| Uses the full width of the window | works | untested |
+| Highlighting text copies it, in the conversation and in the terminal | works | untested |
+| A box to type in. Shift+Enter starts a new line, and all other keys work as they do in Claude | works | untested |
+| `/` lists Claude's commands and your skills with their descriptions, and finds them by their other names too | works | untested |
+| `/` in the middle of a message lists them too, and puts the chosen one there | works | untested |
+| `@` lists the project's files, `/add-dir` lists folders, and `!` runs a shell command | works | untested |
+| Enter after a complete file name, such as `@notes.txt`, sends the message | checked | untested |
+| Short file names, and earlier messages on the up arrow, also when the project folder is a link | checked | untested |
+| Paste a picture into the box | works | untested |
+| Drop files on the window to give them to Claude | untested | untested |
+| Claude's questions appear in the box with Claude's own answers. Or say no in your own words | works | untested |
+| Plans are shown as text. Accept them, or say what to change | works | untested |
+| Messages sent while Claude works wait above the box. The up arrow takes them back | works | untested |
+| Esc stops Claude. Esc twice goes back to an earlier message | works | untested |
+| The mode, model and effort are below the box. Click to change them | works | untested |
+| Claude's own screens, such as `/model`, `/resume` and `/usage`, open as Claude draws them, and close back to the conversation | works | untested |
+| A pull request that Claude made is a link | checked | untested |
+| Claude's recap after a break is quiet grey text that begins with "recap:" | checked | untested |
+| Long conversations open at the end. Earlier parts load when you scroll up | checked | untested |
 
 ## Recite (beside the conversation)
 
-Press Record and say what you think, also when it is a mess. Claude makes a prompt of it that you can send.
+Press Record and think out loud, as messily as you like. Claude turns it into a prompt that is ready to send.
 
 | Feature | Windows | Mac |
 |---|---|---|
-| The Recite button next to +, or Ctrl+Shift+R (Cmd+R on a Mac), opens a panel at the right. Each tab has its own | works | built, not tried |
-| Record writes down what you say while you talk. Pauses are fine. Stop, Esc or Shape ends it | checked | built, not tried |
-| It listens only while you can see the panel, and stops by itself after three minutes without a word | checked | built, not tried |
-| Shape, or Ctrl+Enter, turns what you said into a structure to read and a prompt to edit. It knows the conversation | works | built, not tried |
-| None of it gets into the conversation, and the Claude that shapes it cannot do anything, also when you say "delete that file" | works | built, not tried |
-| Put in box adds the prompt to what is in the box. It is never sent for you | works | built, not tried |
-| Copy takes the prompt as it is now, with your changes | checked | built, not tried |
-| Say more and shape again: your own changes in the prompt stay | works | built, not tried |
-| Works while Claude is answering. Esc stops the shaping, not Claude | works | built, not tried |
-| Your words are still there after you close the panel, after `/clear`, and after a crash | works | built, not tried |
+| Opens at the right with the Recite button next to +, or Ctrl+Shift+R (Cmd+R on a Mac). Each tab has its own | works | untested |
+| Record writes down your words while you speak. Pauses are fine. Stop, Esc or Shape ends it | checked | untested |
+| Listens only while the panel is visible, and stops after three minutes without a word | checked | untested |
+| Shape, or Ctrl+Enter, turns your words into a structure to read and a prompt to edit, with the conversation in mind | works | untested |
+| Your words stay out of the conversation. The Claude that shapes them cannot use any tools, whatever you say | works | untested |
+| Put in box adds the prompt to the box. Nothing is sent by itself | works | untested |
+| Copy takes the prompt with your changes | checked | untested |
+| Say more and shape again. Your changes to the prompt are kept | works | untested |
+| Works while Claude is answering. Esc stops the shaping, not Claude | works | untested |
+| Your words are kept after closing the panel, after `/clear`, and after a crash | works | untested |
 
 ## Side chat (beside the conversation)
 
-Claude's own `/btw`: ask something on the side, while Claude works or not. It stays out of the conversation.
+Claude's own `/btw` in a panel: ask something on the side, at any time, without adding it to the conversation.
 
 | Feature | Windows | Mac |
 |---|---|---|
-| The Side chat button next to Recite, Ctrl+Shift+B (Cmd+B on a Mac), or `/btw` in the box opens it at the right. Each tab has its own | works | built, not tried |
-| Claude answers from what it knows of the conversation, and may read files for it. What it read is shown | works | built, not tried |
-| While the panel is open, it is one chat: Claude knows what you asked before in it | works | built, not tried |
-| The x ends the chat, also in Claude. The next question starts a new one, which knows the conversation but not the questions before | works | built, not tried |
-| Works while Claude answers, and does not stop it. Stop still stops Claude | works | built, not tried |
-| Copy takes an answer. Use in conversation puts the question and the answer in the box. It is never sent for you | checked | built, not tried |
-| Recite and the side chat share the place at the right. With both open, a switch at the top picks one | checked | built, not tried |
-| Esc in the panel goes back to the box. It never reaches Claude | checked | built, not tried |
+| Opens at the right with the Side chat button next to Recite, Ctrl+Shift+B (Cmd+B on a Mac), or `/btw` in the box. Each tab has its own | works | untested |
+| Claude answers from what it knows of the conversation, and can read files. The files it read are shown | works | untested |
+| An open panel is one chat: Claude remembers the earlier questions in it | works | untested |
+| The x ends the chat. The next question starts a new one, which knows the conversation but not the earlier questions | works | untested |
+| Works while Claude is answering, without stopping it. Stop still stops Claude | works | untested |
+| Copy takes an answer. Use in conversation puts the question and answer in the box. Nothing is sent by itself | checked | untested |
+| Recite and the side chat share the same place. When both are open, a switch at the top picks one | checked | untested |
+| Esc in the panel goes back to the box, and never reaches Claude | checked | untested |
 
 ## Workflows (in the conversation and on the box)
 
-Claude can start many agents at once, in phases: a workflow. While it runs, you can look at it and go on talking to Claude.
+A workflow is a script with which Claude runs many agents at once, in phases. Watch it while the conversation goes on.
 
 | Feature | Windows | Mac |
 |---|---|---|
-| Claude's question before a workflow shows what it is for, its phases and Claude's warning. "View raw script" shows the script | works | checked |
-| One line in the conversation says how it goes: agents, time and tokens. It stays there when the workflow is over | works | checked |
-| While it runs, a row on the box shows the same. Click it, and the workflow springs up from there; the conversation goes on above it | works | checked |
-| Phases at the left, agents at the right. A thin grey moon is planned, a half yellow one is under way, a green one is done, and red went wrong | works | checked |
-| Open an agent to see all it was asked and what it answered | works | checked |
-| Click the row again, or press Esc, to close it. It opens again from its line, also long after | works | checked |
-| Says when a workflow was paused, and follows it when it goes on | works | built, not tried |
-| Says when a workflow was stopped, went wrong, or ended because Claude was closed | built, not tried | built, not tried |
+| Claude's question before a workflow shows its purpose, its phases and Claude's warning. "View raw script" shows the script | works | checked |
+| One line in the conversation shows the progress: agents, time and tokens. It keeps the totals afterwards | works | checked |
+| A row on the box shows the same while the workflow runs. Click it to open the workflow below the conversation | works | checked |
+| Phases at the left, agents at the right. A thin grey moon is planned, a half yellow one is running, a green one is done, and red has failed | works | checked |
+| Open an agent to see its full task and answer | works | checked |
+| Click the row again, or press Esc, to close it. The line in the conversation opens it again at any time | works | checked |
+| Shows when a workflow is paused, and follows it when it continues | works | untested |
+| Shows when a workflow was stopped, failed, or ended because Claude was closed | untested | untested |
 
 ## Session tabs and terminal
 
 | Feature | Windows | Mac |
 |---|---|---|
 | Each tab is a real shell running the real Claude | works | checked |
-| Dots: amber working, blue waiting for you, green finished, hollow not started, grey not running | works | checked |
-| Drag a tab to another place in the row; the order comes back next time | works | built, not tried |
-| Rename from the tab or the title | works | checked |
-| Leaving Claude leaves a normal prompt; Start Claude brings it back | works | checked |
-| In the terminal: drag the bar at the right to scroll, or click beside it to jump there. In a long Claude session the middle is close, not exact; the top and the end are exact | works | built, not tried |
-| Pasting several lines in the terminal does not send them | works | built, not tried |
-| Pasting a picture in the terminal | built, not tried | built, not tried |
-| Typing Chinese with an input method | built, not tried | built, not tried |
+| Coloured dots: amber is working, blue is waiting for you, green is finished, hollow is not started, grey is not running | works | checked |
+| Drag tabs into any order. The order is kept | works | untested |
+| Rename a session from its tab or its title | works | checked |
+| Leaving Claude leaves a normal prompt. Start Claude brings it back | works | checked |
+| A scroll bar for the terminal: drag it, or click beside it to jump. In long full-screen sessions, positions in the middle are approximate | works | untested |
+| Pasting several lines in the terminal does not send them | works | untested |
+| Pasting a picture in the terminal | untested | untested |
+| Typing Chinese with an input method | untested | untested |
 
 ## Plugins, MCP servers and skills (left panel)
 
 | Feature | Windows | Mac |
 |---|---|---|
-| Tick boxes for this session only | works | checked |
-| A project you add begins with the ticks you chose for the last one you added | checked | built, not tried |
-| Save Selection restarts the session and keeps the conversation; Undo | works | checked |
-| It waits while Claude works, and asks first if you have unsent text | works | checked |
-| Lists your skills and plugins, and those of the project, however its path was typed | works | checked |
-| Lists your MCP servers and those of the project, with a tick box to leave one out of a session | checked | built, not tried |
-| A server you switched off with `/mcp` shows as off, and says how to turn it on | checked | built, not tried |
-| A new skill or plugin shows up within a few seconds | works | checked |
-| Settings: a global skills folder of your choice. Claude asks once if you trust it | works | checked |
-| Choose Folder in Settings opens the system's folder picker | built, not tried | built, not tried |
-| A plugin from a folder gets a tick box | works | built, not tried |
-| Add plugin folder opens the system's folder picker | built, not tried | built, not tried |
-| Above 20: search, and the most used first | works | built, not tried |
+| Tick boxes that apply to the current session only | works | checked |
+| A new project starts with the ticks of the last one added | checked | untested |
+| Save Selection restarts the session and keeps the conversation. Undo takes the changes back | works | checked |
+| Save Selection waits while Claude works, and asks first if there is unsent text | works | checked |
+| Lists your own skills and plugins, and those of the project | works | checked |
+| Lists your own MCP servers and those of the project. Untick one to leave it out of a session | checked | untested |
+| A server that was switched off with `/mcp` shows as off, with how to turn it on | checked | untested |
+| New skills and plugins appear within a few seconds | works | checked |
+| Settings: a global skills folder of your choice. Claude asks once whether to trust it | works | checked |
+| Choose Folder in Settings opens the system's folder picker | untested | untested |
+| Plugins loaded from a folder get a tick box too | works | untested |
+| Add plugin folder opens the system's folder picker | untested | untested |
+| With more than 20 entries: a search box, and the most used first | works | untested |
 
 ## Sessions (right panel)
 
 | Feature | Windows | Mac |
 |---|---|---|
 | The same list as `/resume`, also when the project folder is a link | works | checked |
-| Click or drag to open; folders to group | works | checked |
-| The older a session, the longer the black bar behind its title | checked | built, not tried |
-| Remove, to the Recycle Bin or Trash | works | built, not tried |
-| Will not open a session that is open elsewhere; offers a copy | works | built, not tried |
+| Click or drag a session to open it. Group sessions in folders | works | checked |
+| The older a session, the longer the black bar behind its title | checked | untested |
+| Remove moves a session to the Recycle Bin or Trash | works | untested |
+| A session that is open elsewhere is not opened twice. Armstrong offers a copy instead | works | untested |
 
 ## Known limits
 
-- After closing, a half-finished reply, unsent text and other running commands do not come back.
-- Claude deletes conversations after 30 days. An older tab offers a new session instead.
-- The sessions list and the reading view read files, and a screen, that a Claude update could change. If the
-  reading view is ever wrong, **Terminal** has the real thing.
-- The first time in a project, the list behind `/` takes about ten seconds to appear: a second Claude, out of sight, opens its
-  own list to read it. It is never asked anything. The list is read again once a day, and after a Claude update.
-- Record uses Claude's own voice feature, as when you hold Space in Claude. So the sound goes to Anthropic, and you have to be
-  logged in with a claude.ai account. It writes English, or the language that you set in Claude. Claude has no Chinese for this.
-- Each time you press Shape, Claude reads the conversation once more. That counts towards your Claude limits.
-- Recite keeps your words for the 20 sessions you used it in last.
-- Claude does not save side chats. After Claude starts again, the panel says that the next question begins a new one.
-- Claude's own Ctrl+X F, which turns a side chat into a helper, is not in the panel yet. It still works in the terminal.
-- A tick can leave an MCP server out of a session, but cannot bring back one you switched off with `/mcp`.
-  Servers that come with a plugin go on and off with it. Connectors from claude.ai are not listed.
-- A global skills folder chosen in Settings works in Armstrong only, not in a Claude started elsewhere.
-  It comes on top of Claude's own folder, which Claude always uses. It cannot be on the network (Windows).
+- A half-finished reply, unsent text and other running commands do not come back after closing.
+- Claude deletes conversations after 30 days. A tab with a deleted conversation offers a new session.
+- The sessions list and the reading view depend on Claude's files and on what its terminal shows, and a Claude update can
+  change both. **Terminal** always shows the original.
+- The first time in a project, the list behind `/` takes about ten seconds to appear. Armstrong reads it from a second
+  Claude in the background, which is never asked anything. It does so again once a day, and after a Claude update.
+- Record uses Claude's own voice feature, so the sound goes to Anthropic and a claude.ai login is needed. It writes
+  English, or the language set in Claude. Claude's voice feature does not support Chinese.
+- Each use of Shape makes Claude read the conversation once more, which counts towards the Claude usage limits.
+- Recite keeps the words of the last 20 sessions it was used in.
+- Claude does not save side chats. After Claude restarts, the next question begins a new one.
+- Claude's Ctrl+X F, which turns a side chat into a helper, works in the terminal only.
+- A tick can leave an MCP server out of a session, but cannot turn on one that was switched off with `/mcp`. Servers that
+  come with a plugin follow their plugin. Connectors from claude.ai are not listed.
+- A global skills folder chosen in Settings applies in Armstrong only, in addition to Claude's own folder. On Windows it
+  cannot be on the network.
 
 ## Changes
 
-- **README** (2026-12-26): it now says what Armstrong is and how to install it on Windows and on a Mac. How to build it
-  yourself moved to `SPEC.md`, which has a made-up home folder in its examples now.
-- **0.8.1** (2026-12-26): **Reading uses the terminal's words**, letter for letter, and none of its own. Fixed: a command
-  that did not run could look like one that failed, and did not say why, such as "Blocked by auto mode". Not there at all
-  were what ended in the background, which files Claude was given, hooks that failed, messages from other sessions, that
-  Claude tries again after an error, how long a command runs, and the helpers that still work. Auto mode's own question
-  could not be answered in the box. And four of Claude's own tools had a line of raw data, which the terminal does not show.
-  Some words are new for that reason: "Update" for "Edited", "5s · done 10:01 AM" for "Took 5 s", "! " for "You ran",
-  "Queued" for "Goes next", and "recap:" for "Recap".
-- **0.8.0** (2026-12-25): **Workflows**. When Claude runs a workflow, a row on the box shows how far it is. Click it, and its
-  phases and agents spring up from the box, while the conversation goes on above. The line in the conversation keeps
-  the totals, and Claude's question shows the phases. Before, there was only "Used Workflow", and raw data.
-
-- **0.7.0** (2026-12-20): **Side chat**, Claude's own `/btw` in a panel beside the conversation. Ask while Claude works or
-  not; Claude knows the conversation and what you asked before in the panel, and the answers stay out of the conversation.
-  Closing the panel ends the chat. Open it with the Side chat button, Ctrl+Shift+B (Cmd+B), or `/btw` in the box.
-  Fixed: a `/` in the middle of a message showed no list of commands.
-
-- **0.6.0** (2026-12-19): **Recite**, a panel beside the conversation to think out loud in. Press Record and talk: your
-  words appear while you speak. Then press Shape. A second Claude, out of sight, knows the conversation and turns your
-  words into a structure to look at and a prompt to edit. Copy it, or put it in the box. Nothing is sent for you, your
-  words do not get into the conversation, and the second Claude may not use any tool.
-  Fixed: closing a tab in the moment that it started could leave its Claude running, out of sight.
-- **0.5.4** (2026-12-19): Claude's recap is a quiet grey text under the answer now. It was in a blue box, which stood
-  out more than the answer itself and did not say what it was.
-- **0.5.3** (2026-12-19): the reading view is steady on a slow or busy computer. Before, the terminal could come
-  forward for a moment while Claude started, which also took you back to the end of the conversation. A question
-  could jump from the box to the terminal, a message that Claude already had could stay under "Goes next", and
-  scrolling to the top could fail to bring the earlier part. A message could come back to the box though Claude had
-  it. And when Claude stops by itself right after it
-  started, you now always see its shell, with what it said.
-- **0.5.2** (2026-12-19): when you add a project, the ticks for plugins, MCP servers and skills are the ones you
-  chose for the last project you added. Changing a project later, with its gear, does not change them. What only
-  the other project has, such as a skill in its own folder, is not taken along.
-- **0.5.1** (2026-12-19): Enter after a whole file name, such as `@notes.txt`, now always sends your message. Before,
-  it sometimes only added a space. In a project that you opened through a link or a short Windows name, files no
-  longer show their whole folder, and the up arrow finds what you typed there before.
-- **0.5.0** (2026-12-19): a new way to read and to write. What Claude says is now text to read, in friendlier
-  letters, and each thing it does is one closed line that you can open. At the bottom is a box like on a web
-  page, with the same commands, skills, `@` files and folders as before. Claude's questions and plans come up in
-  that box, with Claude's own answers. Highlighting text copies it. The real Claude still runs behind this: the
-  **Terminal** button next to the title shows it, and screens like `/model` open there by themselves.
-  The letters are Commissioner, and Recursive Mono for code.
-- **0.4.0** (2026-12-18): more than one window. The new button next to the gear opens another Armstrong,
-  which you can drag to another screen or desktop. Each project is open in one window: opening it in
-  another takes you to the window that has it. To move one, close it here and open it there. Ctrl
-  with a number counts the projects of the window you are in. The X closes one window and its projects;
-  Close all windows closes everything and brings it all back next time.
-  The list behind + has an x next to each closed project, to take it off the list until you open it again.
-  Fixed: closing Armstrong just after it opened could leave a question to Claude running for a moment.
-  Fixed: after a crash, a session could say that it was open in another terminal, when Windows had given
-  its process number to a part of Windows.
-- **0.3.0** (2026-12-17): your MCP servers are in the left panel, under the plugins. Claude starts each one
-  again for every session, used or not. Untick the ones a session does not need to save memory, or
-  untick them behind a project's gear for all its new sessions.
-  A new look around the terminal, in flat colours. The terminal is a little larger, because the gaps
-  around it are gone, and the dot of a working session no longer pulses, so nothing on the frame keeps
-  moving. A new icon: a moon with its daylight bent into a prompt.
-- **0.2.6** (2026-12-14): the scroll bar stays where it is when the window or a side panel changes size.
-  It used to jump to the end, or to the top, while the text stayed where it was.
-- **0.2.5** (2026-12-14): long conversations no longer slow Armstrong down or take a lot of memory.
-  It reads each conversation once, a line at a time, and after that only what was added. Resizing the
-  window no longer reads it again for every step.
-- **0.2.4** (2026-12-14): hold Ctrl to see a number on each project, and press the number to go there.
-  The scroll bar keeps its place better when Claude is slow to answer. Save Selection while Claude
-  works now always restarts the session afterwards; now and then it did not.
-- **0.2.3** (2026-12-13): drag session tabs and project tabs into the order you want. A scroll
-  bar at the right of the terminal that you can drag, also while Claude uses the full screen.
-- **0.2.2** (2026-12-13): a new icon, an astronaut's helmet with your prompt in the gold glass. The bars
-  around the terminal are 30% thinner: projects, session tabs, title, and the collapsed panels.
-- **0.2.1** (2026-12-13): a gear at the top right, where you choose the folder for your global skills.
-  Fixed: a plugin of one project was missing from the list when the project's path had been typed with
-  other capitals. Fixed: new skills and plugins only showed after switching windows. Fixed: unticking a
-  skill did nothing when the name in its file is not the name of its folder. Fixed: after a crash, a
-  session could wrongly say that it was open in another terminal.
-- **0.2.0** (2026-12-13): the + for projects opens a list of your 10 most recent projects, with Choose
-  Folder under it. Opening a project brings up its most recent session instead of a new one.
+- **Documentation** (2026-12-26): a shorter README with the steps to install on Windows and Mac, and clearer documents.
+  Building from source is described in `SPEC.md`.
+- **0.8.1** (2026-12-26): **Reading uses the same words as Claude's terminal.**
+  - New in Reading: why a command did not run (such as "Blocked by auto mode"), what ended in the background, files given
+    to Claude, failed hooks, messages from other sessions, retries after an error, how long a command has been running, and
+    a row for each background helper.
+  - Auto mode's own question can be answered in the box.
+  - Changed words: "Update" instead of "Edited", "5s · done 10:01 AM" instead of "Took 5 s", "!" instead of "You ran",
+    "Queued" instead of "Goes next", and "recap:" instead of "Recap".
+  - Fixed: a command that did not run could look like one that failed.
+  - Fixed: four of Claude's internal tools showed a line of raw data.
+- **0.8.0** (2026-12-25): **Workflows.** A row on the box shows the progress of a running workflow, and opens to show its
+  phases and agents while the conversation goes on. The line in the conversation keeps the totals, and Claude's question
+  before a workflow shows its phases.
+- **0.7.0** (2026-12-20): **Side chat**, Claude's own `/btw` in a panel beside the conversation. It knows the conversation
+  and the earlier questions in the panel, and the answers stay out of the conversation. Open it with the Side chat button,
+  Ctrl+Shift+B (Cmd+B on a Mac), or `/btw` in the box.
+  - Fixed: `/` in the middle of a message showed no list of commands.
+- **0.6.0** (2026-12-19): **Recite**, a panel for thinking out loud. Press Record and talk, then press Shape: a second
+  Claude, which knows the conversation, turns your words into a structure to read and a prompt to edit. Copy the prompt or
+  put it in the box. Nothing is sent by itself, and the second Claude cannot use any tools.
+  - Fixed: closing a tab just as it started could leave its Claude running in the background.
+- **0.5.4** (2026-12-19): Claude's recap is quiet grey text below the answer, instead of a blue box.
+- **0.5.3** (2026-12-19): a steadier reading view on slow or busy computers. When Claude stops right after starting, its
+  shell is shown with what it said.
+  - Fixed: the terminal could come forward for a moment while Claude started.
+  - Fixed: a question could jump from the box to the terminal.
+  - Fixed: a message could be shown as waiting, or come back to the box, although Claude had received it.
+  - Fixed: scrolling to the top could fail to load the earlier part.
+- **0.5.2** (2026-12-19): a new project starts with the plugins, MCP servers and skills chosen for the last one added.
+- **0.5.1** (2026-12-19): in projects opened through a link or a short Windows name, files have short names and the up arrow
+  finds earlier messages.
+  - Fixed: Enter after a complete file name, such as `@notes.txt`, sometimes added a space instead of sending the message.
+- **0.5.0** (2026-12-19): **a new way to read and write.** Claude's answers are text to read, and each step is one closed
+  line that opens. The box at the bottom has the same commands, skills, `@` files and folders as Claude's own, and shows
+  Claude's questions and plans. Highlighting text copies it. The **Terminal** button shows the real Claude behind it. The
+  fonts are Commissioner, and Recursive Mono for code.
+- **0.4.0** (2026-12-18): **more than one window**, each on any screen or desktop. A project is open in one window at a time.
+  Closing one window closes its projects, and Close all windows brings everything back next time. The x next to a closed
+  project takes it off the list behind +.
+  - Fixed: closing Armstrong right after opening it could leave a background request to Claude running for a moment.
+  - Fixed: after a crash, a session could be reported as open in another terminal.
+- **0.3.0** (2026-12-17): **MCP servers** in the left panel. Claude starts each server again for every session, so leaving
+  out the unused ones saves memory. A new flat look with more room for the terminal, and a new icon: a moon with its
+  daylight bent into a prompt.
+- **0.2.6** (2026-12-14): the scroll bar keeps its place when the window or a side panel changes size.
+- **0.2.5** (2026-12-14): long conversations take far less memory and time. Each one is read once, and after that only
+  what was added.
+- **0.2.4** (2026-12-14): hold Ctrl to number the projects, and press a number to jump to one. The scroll bar keeps its place
+  better when Claude is slow to answer.
+  - Fixed: Save Selection did not always restart the session when Claude was working.
+- **0.2.3** (2026-12-13): drag session tabs and project tabs into any order. A scroll bar for the terminal, also in Claude's
+  full-screen mode.
+- **0.2.2** (2026-12-13): a new icon, and thinner bars around the terminal.
+- **0.2.1** (2026-12-13): Settings, with a global skills folder of your choice.
+  - Fixed: a project's plugin could be missing when the project's path was typed with different capitals.
+  - Fixed: new skills and plugins only appeared after switching windows.
+  - Fixed: unticking a skill had no effect when its name differed from the name of its folder.
+  - Fixed: after a crash, a session could be reported as open in another terminal.
+- **0.2.0** (2026-12-13): + lists the 10 most recent projects. A project opens on its most recent session.
 - **0.1.0** (2026-12-13): first version.

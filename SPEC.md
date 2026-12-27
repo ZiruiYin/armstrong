@@ -1,6 +1,6 @@
 # Armstrong: tech spec
 
-For version 0.8.0, 2026-12-25. What works today is in `FEATURES.md`. The order of work is in `PLAN.md`.
+For version 0.8.1, 2026-12-26. What Armstrong does is in `FEATURES.md`.
 
 ## 1. What it is
 
@@ -12,10 +12,9 @@ Close it and open it again, and the same projects and tabs come back.
 It does not imitate Claude or PowerShell. It runs them, draws the frame around them, and shows what Claude says in
 a form that is easier to read.
 
-**Not in this version:** sessions that keep working after Armstrong closes, Linux, an
-installer for other people, and any of canvas-ide's drawing features.
+**Not in this version:** sessions that keep working after Armstrong closes, and Linux.
 
-## 2. What was agreed
+## 2. Design decisions
 
 | Topic | Decision |
 |---|---|
@@ -38,14 +37,13 @@ installer for other people, and any of canvas-ide's drawing features.
 | Windows and Mac | One program, built for both |
 | Version | Shown at the top right of the window |
 | Documentation | `FEATURES.md`, updated with every change |
-| Code | `app/` in the Armstrong folder, its own git history, nothing shared with canvas-ide |
 
 ## 3. How it is built
 
 ```
  Armstrong (shown for Windows)
  ┌───────────────────────────────────────────────┐
- │ Screen (React + TypeScript)                   │  tabs, panels, dialogs: from the prototype
+ │ Screen (React + TypeScript)                   │  tabs, panels, dialogs
  │   xterm.js draws each terminal                │  the terminal VS Code uses
  ├──────────────── Tauri 2 ──────────────────────┤  window, and messages between the two halves
  │ Engine (Rust)                                 │
@@ -57,23 +55,19 @@ installer for other people, and any of canvas-ide's drawing features.
 
 | Part | Choice | Why |
 |---|---|---|
-| Program | Rust + Tauri 2 | One small `.exe`. Rust, the C++ build tools and WebView2 are already on this machine. Tauri 3 is still alpha |
+| Program | Rust + Tauri 2 | One small `.exe`, which uses the WebView2 that comes with Windows. Tauri 3 is still alpha |
 | Terminal behind the screen | `portable-pty`: ConPTY on Windows, a normal pty on Mac | It is what each system's own terminals use, so programs behave the same |
 | Terminal on the screen | `xterm.js` 6 | Colours, mouse, links and full-screen programs already work |
-| Screen | The prototype's React and CSS | The layout is already approved |
+| Screen | React, TypeScript and CSS | One screen for both systems |
 
-**Kept from the prototype:** the layout, styles, tabs, sessions panel and add-on picker.
-**Thrown away:** the pretend Claude (`engine.ts`), the sample data (`data.ts`), the fake terminal
-(`Terminal.tsx`) and the fake folder picker. Windows' own folder picker replaces the last one.
-
-In the terminal, the input line stays at the bottom because Claude draws it there in its full-screen mode, which
-is your current setting (`"tui": "fullscreen"`).
+In the terminal, the input line stays at the bottom when Claude runs in its full-screen mode (`"tui": "fullscreen"`),
+because Claude draws it there.
 
 ## 4. Behaviour
 
 ### Opening
-1. `armstrong.exe` sits in `C:\Users\you\.local\bin`, which is already on your PATH. PowerShell
-   gets its prompt back straight away.
+1. The installer puts `armstrong.exe` in `C:\Users\you\.local\bin` and adds that folder to your PATH.
+   PowerShell gets its prompt back straight away.
 2. If Armstrong is already open, a window comes to the front: one you can already see, or else the
    one you used last. There is never a second Armstrong, only more windows of the same one.
 3. It gives its tabs your normal Windows environment, not the one of the PowerShell you typed in. So
@@ -188,7 +182,7 @@ A panel at the right of the reading view, to think out loud in. You press Record
   the conversation does not know about it. It also works while Claude is answering.
 - **It cannot do anything.** People say "delete those files" out loud. Two things together stop that: `--permission-mode
   dontAsk`, which says no to all that would need a question, and `"ask": ["*"]` in its settings file, which makes every
-  tool need one. Without the second, a tool that the project always allows still runs: we tried it, and a file was made.
+  tool need one. Without the second, a tool that the project always allows still runs.
   `"deny": ["*"]` is safe too, but takes the tools out of what Claude is given. Then it has to read the whole
   conversation as new, which is slow and costs more.
 - **Your words go in through stdin only**, never on a command line, where other programs can see them.
@@ -299,7 +293,7 @@ Claude's workflows: a script that starts many agents, in phases. Which ones ther
   `.claude/skills` and `.claude/commands`. **Plugins:** the ones you installed. Built-in ones, and the document skills
   Claude syncs from claude.ai, are hidden.
 - A skill that comes inside a plugin is switched with its plugin. Claude has no separate switch.
-- **Add plugin folder** adds a plugin that is not installed, such as Doppelganger. Armstrong remembers the
+- **Add plugin folder** adds a plugin that is not installed. Armstrong remembers the
   folder, and ticking it loads it with `--plugin-dir`.
 - **MCP servers** are programs, or places online, that give Claude more tools. Claude starts its own copy of
   each for every session, used or not. Listed are the ones you added, for every project or for this
@@ -311,8 +305,7 @@ Claude's workflows: a script that starts many agents, in phases. Which ones ther
     no memory here, and are not listed.
   - Under the mouse it says where a server comes from and where it runs, never its command or full address:
     those can hold a password.
-- Today there are 1 skill, 3 installed plugins and 2 MCP servers. Above 20, a search box appears, the
-  most used come first, and the ones that are off and rarely used only show when you search.
+- Above 20 entries, a search box appears, the most used come first, and the ones that are off and rarely used only show when you search.
 - Ticking changes nothing yet. **Save Selection** appears at the bottom of the panel, with **Undo**.
 - Saving closes that tab's PowerShell and starts a new one that resumes the same conversation with
   the new selection. If Claude is working, the button says it will restart when the reply is finished.
@@ -354,16 +347,16 @@ Claude's workflows: a script that starts many agents, in phases. Which ones ther
 | Start a new session | `claude --session-id <id> --settings <file>` | Yes |
 | Bring one back | `claude --resume <id> --settings <file>` | Yes |
 | Skills on or off | `skillOverrides` in that settings file, by the name of the skill's folder | Yes |
-| Skills from a folder of your choice | `claude --add-dir <folder with a link>` | Yes. The link is our own idea, and it worked in my test |
+| Skills from a folder of your choice | `claude --add-dir <folder with a link>` | Yes. The link is Armstrong's own addition |
 | Whether you trust that folder | `hasTrustDialogAccepted` in `~/.claude.json`, only read | **No** |
-| Plugins on or off | `enabledPlugins` in that settings file | The setting is. Using it for one session is not spelled out, but it worked in my test |
-| MCP servers: which there are | `~/.claude.json` and `.mcp.json`, only read | Both are described. That the first one goes by the repository's folder is what we saw |
-| MCP servers off | `deniedMcpServers` in that settings file | The setting is. Using it for one session is not spelled out, but it worked in my test |
+| Plugins on or off | `enabledPlugins` in that settings file | The setting is. Using it for one session is not spelled out, but it works |
+| MCP servers: which there are | `~/.claude.json` and `.mcp.json`, only read | Both are described. That the first one goes by the repository's folder is not |
+| MCP servers off | `deniedMcpServers` in that settings file | The setting is. Using it for one session is not spelled out, but it works |
 | Working, waiting or finished | Watch `~/.claude/sessions/`. Fall back to `claude agents --json` | Only the fallback |
 | List and titles | Read the start and end of each conversation file | **No** |
 | What was said and done | Read the conversation file, and after that only what was added | **No** |
 | What it does at this moment, and its questions | `http` hooks in that settings file, to an address on this computer with a secret in it | Yes |
-| The side chat: asking, more questions, closing | `/btw`, Ctrl+X Tab and Ctrl+X X, typed in its terminal | The keys are Claude's own. That its answer comes as `SubagentStop` with no `agent_type` is what we saw |
+| The side chat: asking, more questions, closing | `/btw`, Ctrl+X Tab and Ctrl+X X, typed in its terminal | The keys are. That its answer comes as `SubagentStop` with no `agent_type` is **not** |
 | Where the cursor is, and the side chat's state | Read the picture in the terminal (`src/claude.ts`) | **No** |
 | How a workflow goes | Read its journal, the files of its agents and its last file (`src-tauri/src/claude/workflows.rs`) | **No** |
 | Mode, choices, typed text, and all commands | Read the picture in the terminal (`src/claude.ts`) | **No** |
@@ -384,7 +377,7 @@ the same id.
 **The main risk is the rows marked No.** Claude updates itself, and an update could change those
 files. So:
 - all of this code lives in one folder, `src-tauri/src/claude/`;
-- a test compares our list with Claude's own SDK, which has an option to match `/resume`. The SDK is
+- a test compares Armstrong's list with Claude's own SDK, which has an option to match `/resume`. The SDK is
   used only for that test, because shipping it would mean shipping Node too;
 - if a file cannot be read, the session still appears, with its last known title. Opening and running
   sessions does not depend on these files;
@@ -406,13 +399,13 @@ The previous copy is kept, and used if the file is damaged.
     "view": { "panels": { "left": true, "right": false }, "fontSize": 13, "activeProject": "p1" }
   }],
   "screen": {
-    "pluginFolders": ["C:\\path\\to\\doppelganger"],
+    "pluginFolders": ["C:\\path\\to\\my-plugin"],
     "skillsFolder": "C:\\path\\to\\skills", // only when it is not Claude's own
     "lastChoice": { "skills": {}, "plugins": {}, "folders": {}, "servers": { "notes": false } }, // what the next project you add begins with
     "projects": [{
       "id": "p1", "name": "you", "path": "C:\\Users\\you", "open": true, "window": "main",
       "unlisted": false, // true: not on the list behind +
-      "defaults": { "skills": { "fireworks-tech-graph": true }, "plugins": {}, "folders": {}, "servers": {} },
+      "defaults": { "skills": { "my-skill": true }, "plugins": {}, "folders": {}, "servers": {} },
       "tabs": [{ "id": "t1", "sessionId": "<session id>" }], "activeTab": "t1",
       "folders": [{ "id": "f1", "name": "Research", "open": true, "sessions": ["<session id>"] }]
     }],
@@ -454,8 +447,8 @@ dragging, Save Selection, the closing question, a second window, and everything 
 does this with a second Armstrong for the reading view, where the stand-in has a screen, a file and hooks like Claude's:
 sending, steps, questions, plans, the lists, Claude's own screens, long conversations, Recite, workflows, and the side chat, which
 the stand-in draws in both of Claude's ways. The stand-in also writes the conversation of `test/words.mjs`, and every sentence of it has
-to be in Reading. It also checks that nothing keeps running. `test/sessions.mjs` compares our list with Claude's own SDK: no differences in 116
-folders on this computer.
+to be in Reading. It also checks that nothing keeps running. `test/sessions.mjs` compares the sessions list with Claude's own SDK: no
+differences in 116 folders.
 
 **By hand, with real Claude Code 2.1.345 on Windows:** a new line and Chinese letters, a real reply,
 a skill switched off in the middle of a conversation, copying by dragging, pasting, resizing, stopping a
@@ -481,7 +474,7 @@ real microphone for 25 seconds, out of sight and started in the same way, but no
 in the terminal and in Reading, in 66 cases. What happens while Claude works was tried in Armstrong with the real Claude and a pretend
 server: a command that counts, two helpers, a workflow, trying again after an error, a command left running, a question with a
 yes and with a no, an edit, and stopping. Auto mode's own question was read from a recording of the real terminal, and answered with the
-stand-in. Not seen in a real conversation yet, only in the made one: failed hooks, notes from an editor, and saved memories.
+stand-in. Tested only with the made-up conversation: failed hooks, notes from an editor, and saved memories.
 
 **By hand, with real Claude Code 2.1.353 on Windows, in full screen**, for the side chat: a question that read a file, a
 question that went on from the one before ("Teal"), messages after it, `/btw` from the box while Claude wrote a story,
@@ -493,7 +486,7 @@ in full screen. A `/` in the middle of a message listed the real commands.
 phases, the panel while it ran, pausing it in Claude's own screen, letting it go on, and its end. What Claude writes when one is
 stopped, goes wrong, or is cut off by closing Claude was tried in its terminal, and not in Armstrong's window.
 
-**Not tried yet:** a Chinese input method, dropping files with a real mouse, the system's folder picker, bringing the window forward, a pull
+**Not tested yet:** a Chinese input method, dropping files with a real mouse, the system's folder picker, bringing the window forward, a pull
 request made by real Claude in the reading view, and real Claude on a Mac.
 
 ## 9. Windows and Mac
