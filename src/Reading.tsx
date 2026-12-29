@@ -99,13 +99,15 @@ const ACTS: Record<string, [icon: IconName, did: string, doing?: string, not?: s
   other: ['dots', ''],
 };
 const FILES = ['read', 'edit', 'write', 'notebook'];
+/** Whole sentences of the terminal's, with a sign as their tool. It writes a message from a helper in grey. */
+const SENTENCES = ['told', 'message'];
 /** What it says when you said no, in the place of its name. */
 const NOT_YOURS: Record<string, string> = { plan: 'Rejected Claude\'s plan:', ask: 'Declined to answer Claude\'s questions:' };
 const NO_RESULT = 'No result recorded';
 
 function verbOf({ act, tool, about, done }: Did, working: boolean): string {
   const [, did, doing = did, not = did] = ACTS[act] ?? ACTS.other!;
-  if (act === 'told') return '';
+  if (SENTENCES.includes(act)) return '';
   if (act === 'helper') return about;
   if (act === 'other') return tool;
   if (!done) return working ? doing : act === 'run' ? `${NO_RESULT} for` : did;
@@ -126,14 +128,15 @@ const splitPath = (path: string): [folder: string, name: string] => {
   return [path.slice(0, Math.max(at, 0)), path.slice(at + 1)];
 };
 
-function bodyOf(item: Did): Body[] {
+function bodyOf(item: Did, report?: string): Body[] {
   const { given, done, act } = item;
   if (!done) return given;
   // What really changed takes the place of what was going to change.
   const covered = ['edit', 'write', 'todo', 'plan'].includes(act) && done.body.length > 0 && !done.bad && !done.refused;
   // The line itself only says that it failed.
   const why: Body[] = done.bad && item.wrong && !done.body.length ? [{ as: 'text', text: done.short, code: false, from: null }] : [];
-  return [...(covered ? [] : given), ...done.body, ...why];
+  const told: Body[] = report ? [{ as: 'words', text: report }] : [];
+  return [...(covered ? [] : given), ...done.body, ...told, ...why];
 }
 
 /** The place of a file, without the folder of the project. */
@@ -147,10 +150,10 @@ const realOf = new Map<string, string>();
 /** The same, once it is known. */
 export const realHome = (home: string): string => realOf.get(home) ?? home;
 
-export const StepRow = memo(function StepRow({ item, working, live, home, real, source }: { item: Did; working: boolean; live?: Running; home: string; real: string; source: string }) {
+export const StepRow = memo(function StepRow({ item, report, working, live, home, real, source }: { item: Did; report?: string; working: boolean; live?: Running; home: string; real: string; source: string }) {
   const [open, setOpen] = useState(false);
   const { act, tool, done } = item;
-  const all = bodyOf(item);
+  const all = bodyOf(item, report);
   const busy = working && !done;
   // Claude's file may still have an older text with a plan. The one that was approved is the right one.
   const plan = act === 'plan' && done?.body.find((b) => b.as === 'words');
@@ -163,14 +166,14 @@ export const StepRow = memo(function StepRow({ item, working, live, home, real, 
   // Claude gives a command that runs for a while a name, such as “Counting slowly”.
   const verb = busy && live && !/^(Running|Calling) /.test(live.label) ? live.label : verbOf(item, working);
   const got = late ? '' : busy && live ? live.got : cameOf(item, working);
-  const icon = act === 'told' ? tool as IconName : (ACTS[act] ?? ACTS.other!)[0];
+  const icon = SENTENCES.includes(act) ? tool as IconName : (ACTS[act] ?? ACTS.other!)[0];
 
   return (
     <details className={`step${done?.bad ? ' bad' : ''}${all.length ? '' : ' bare'}${verb ? '' : ' told'}`} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary onClick={(e) => !all.length && e.preventDefault()} title={act === 'run' ? item.about || undefined : undefined}>
         {busy ? <span className="moon" /> : <Icon name={all.some((b) => b.as === 'picture') ? 'picture' : icon} />}
         {verb && <span className="verb">{verb}</span>}
-        <span className={act === 'run' ? 'what mono' : 'what'} title={item.target || what}>{what}{small && <small>{small}</small>}</span>
+        <span className={act === 'run' ? 'what mono' : act === 'message' ? 'what soft' : 'what'} title={item.target || what}>{what}{small && <small>{small}</small>}</span>
         <span className="got" title={got}>{got}</span>
         <span className="arrow"><Icon name="chevron" size={12} /></span>
         {done?.why && <span className="why">{done.why}</span>}
@@ -299,7 +302,7 @@ export function Reading({ talk, home, name, onFocus }: { talk: Talk; home: strin
   const atEnd = useRef(true);
   const top = useRef(0);
   const before = useRef<{ height: number; from: number } | null>(null);
-  const { items, seen, asks } = talk;
+  const { items, waiting, seen, asks } = talk;
   const busy = seen.working !== null || asks.length > 0;
   // What came of the last step may be in Claude's file a moment after it stopped.
   const [lately, setLately] = useState(false);
@@ -310,7 +313,7 @@ export function Reading({ talk, home, name, onFocus }: { talk: Talk; home: strin
   }, [busy]);
   const working = busy || lately;
   const plan = asks.find((a) => a.step.act === 'plan');
-  const groups = useMemo(() => grouped(items), [items]);
+  const groups = useMemo(() => grouped([...items, ...talk.coming()]), [items, waiting]);
   /** The command that the terminal shows running. It may have cut its end off. */
   const { running } = seen;
   const bare = (t: string) => t.replace(/\s+/g, '');
@@ -394,7 +397,7 @@ export function Reading({ talk, home, name, onFocus }: { talk: Talk; home: strin
         {groups.map((g) => {
           if ('steps' in g) {
             const steps = g.steps.filter((i) => i.kind === 'think' || !early(i));
-            return steps.length > 0 && <div key={g.key} className="steps">{steps.map((i) => (i.kind === 'think' ? <Thought key={i.key} item={i} /> : flowOf(i.done?.body) ? <FlowLine key={i.key} talk={talk} item={i} /> : i.act === 'flowend' ? <FlowEnd key={i.key} item={i} source={source} /> : <StepRow key={i.key} item={i} working={working} live={i === runs ? running ?? undefined : undefined} home={home} real={real} source={source} />))}</div>;
+            return steps.length > 0 && <div key={g.key} className="steps">{steps.map((i) => (i.kind === 'think' ? <Thought key={i.key} item={i} /> : flowOf(i.done?.body) ? <FlowLine key={i.key} talk={talk} item={i} /> : i.act === 'flowend' ? <FlowEnd key={i.key} item={i} source={source} /> : <StepRow key={i.key} item={i} report={talk.reportOf(i)} working={working} live={i === runs ? running ?? undefined : undefined} home={home} real={real} source={source} />))}</div>;
           }
           if ('answers' in g) return <Answers key={g.key} list={g.answers} />;
           return <Other key={g.key} item={g.item} still={g.item === items.at(-1) ? seen.still : ''} source={source} last={answerBefore(g.key)} />;

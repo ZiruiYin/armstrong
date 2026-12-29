@@ -56,6 +56,16 @@ pub fn place(path: &str, cwd: &str) -> String {
     })
 }
 
+/// "900", "19.2k", "1m": how Claude writes a number of tokens.
+fn many(n: u64) -> String {
+    let part = |by: u64, unit: &str| format!("{}{unit}", format!("{:.1}", ((n * 10 + by / 2) / by) as f64 / 10.0).trim_end_matches(".0"));
+    match n {
+        0..1000 => n.to_string(),
+        1000..999_950 => part(1000, "k"),
+        _ => part(1_000_000, "m"),
+    }
+}
+
 fn name_of(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
@@ -178,6 +188,27 @@ pub fn fetched(result: &Value) -> Option<String> {
     Some(if code.trim().is_empty() { format!("Received {big}") } else { format!("Received {big} ({})", code.trim()) })
 }
 
+/// "Done (4 tool uses · 19.2k tokens · 13s)", of a helper that Claude waited for. What is nothing is left out.
+pub fn helped(result: &Value) -> String {
+    let get = |key: &str| result[key].as_u64().unwrap_or_default();
+    let (uses, tokens, ms) = (get("totalToolUseCount"), get("totalTokens"), get("totalDurationMs"));
+    let all = [(uses > 0).then(|| counted(uses, "tool use")), (tokens > 0).then(|| format!("{} tokens", many(tokens))), (ms >= 1000).then(|| time(ms))];
+    let all = all.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    if all.is_empty() { "Done".into() } else { format!("Done ({all})") }
+}
+
+/// Claude Code says this to Claude in the place of a report that comes as a message.
+const ELSEWHERE: &str = "This agent's report was delivered to you as a message from";
+
+/// What a helper reported, without what Claude Code adds to it for Claude.
+pub fn report(result: &Value) -> String {
+    if let Some(text) = result["handbackReport"]["text"].as_str() {
+        return text.into();
+    }
+    let all = result["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str());
+    all.filter(|t| !t.starts_with(ELSEWHERE) && !t.trim_start().starts_with("[Harness note, ")).collect::<Vec<_>>().join("\n")
+}
+
 pub fn watches(result: &Value) -> Option<String> {
     let ms = result["timeoutMs"].as_u64()?;
     let until = if ms == 0 || result["persistent"] == true { "no timeout".into() } else { format!("timeout {}", round_time(ms)) };
@@ -201,10 +232,12 @@ pub struct Told {
     pub more: String,
     pub words: bool,
     pub bad: bool,
+    /// The terminal writes it in grey.
+    pub soft: bool,
 }
 
 fn told(icon: &'static str, text: String, more: &str, words: bool) -> Told {
-    Told { icon, text, more: more.trim_matches('\n').into(), words, bad: false }
+    Told { icon, text, more: more.trim_matches('\n').into(), words, bad: false, soft: false }
 }
 
 /// In a notice, these signs are written as a web page has them.
@@ -226,7 +259,8 @@ pub fn notice(text: &str) -> Told {
     };
     let icon = if summary.starts_with("Agent ") || summary.starts_with("Dynamic workflow ") { "branch" } else { "run" };
     let bad = matches!(get("status").as_str(), "failed" | "error");
-    Told { bad, ..told(icon, sentence, &get("result"), true) }
+    let result = Some(get("result")).filter(|r| !r.starts_with(ELSEWHERE)).unwrap_or_default();
+    Told { bad, ..told(icon, sentence, &result, true) }
 }
 
 /// What was given to Claude, by you or by Claude Code. Nothing when the terminal does not say it either.
@@ -284,9 +318,10 @@ pub fn given(what: &Value, cwd: &str) -> Option<Told> {
     })
 }
 
-/// A message from another Claude: a helper of this conversation, or another session.
+/// A message from another Claude: a helper of this conversation, or another session. Of what a helper read in the web
+/// for Claude, the terminal says nothing.
 pub fn message_from(origin: &Value) -> Option<Told> {
-    if origin["kind"] != "peer" {
+    if origin["kind"] != "peer" || origin["webFetchReport"] == true {
         return None;
     }
     let body = origin["handbackReportText"].as_str().unwrap_or(str_of(origin, "body"));
@@ -294,8 +329,23 @@ pub fn message_from(origin: &Value) -> Option<Told> {
     Some(if origin["senderTaskId"].is_null() {
         told("branch", "Another Claude session sent a message:".into(), body, true)
     } else {
-        told("branch", format!("Message from @{who}"), body, true)
+        Told { soft: true, ..told("branch", format!("Message from @{who}"), body, true) }
     })
+}
+
+/// How a message from a helper begins, as Claude gets it.
+pub const FROM_HELPER: &str = "<agent-message from=\"";
+
+/// A message from a helper that Claude has not read yet: which helper, and its own words. Claude Code puts a report in
+/// a frame, and moves it in.
+pub fn waits(text: &str) -> Option<(String, String)> {
+    let (agent, rest) = text.strip_prefix(FROM_HELPER)?.split_once("\">")?;
+    let body = rest.trim_end().strip_suffix("</agent-message>").unwrap_or(rest);
+    let own = match body.split_once("The report follows:\n") {
+        Some((frame, report)) if frame.contains("[Subagent hand-back]") => report.lines().map(|l| l.strip_prefix("  ").unwrap_or(l)).collect::<Vec<_>>().join("\n"),
+        _ => body.into(),
+    };
+    Some((agent.into(), own.trim_matches('\n').into()))
 }
 
 /// What a hook of yours said, or how it went wrong. These are lines of their own, with everything in them.
@@ -397,6 +447,30 @@ mod tests {
     }
 
     #[test]
+    fn says_what_a_helper_did() {
+        let of = |uses: u64, tokens: u64, ms: u64| helped(&json!({ "totalToolUseCount": uses, "totalTokens": tokens, "totalDurationMs": ms }));
+        assert_eq!([of(4, 19_152, 13_017), of(1, 900, 800), of(0, 1500, 3000)], ["Done (4 tool uses · 19.2k tokens · 13s)", "Done (1 tool use · 900 tokens)", "Done (1.5k tokens · 3s)"]);
+        assert_eq!([1000, 1049, 99_950, 143_155, 999_949, 999_950, 1_234_567].map(many), ["1k", "1k", "100k", "143.2k", "999.9k", "1m", "1.2m"]);
+        assert_eq!(of(0, 0, 0), "Done");
+    }
+
+    #[test]
+    fn finds_the_report_of_a_helper() {
+        let elsewhere = format!("{ELSEWHERE} \"a1\" (its SubagentHandback call). Read it there; it is not repeated here.");
+        let note = "\n[Harness note, not part of the agent's report: WebFetch saved no files during this run.]";
+        let blocks = |all: &[&str]| all.iter().map(|t| json!({ "type": "text", "text": t })).collect::<Vec<_>>();
+        assert_eq!(report(&json!({ "handbackReport": { "text": "Two are broken." }, "content": blocks(&[&elsewhere, note]) })), "Two are broken.");
+        assert_eq!(report(&json!({ "content": blocks(&[&elsewhere, note]) })), "");
+        assert_eq!(report(&json!({ "content": blocks(&["One.", "Two.", note]) })), "One.\nTwo.");
+        assert_eq!(notice(&format!("<summary>Agent \"Look\" finished</summary><result>{elsewhere}</result>")).more, "");
+        assert_eq!(notice("<summary>Agent \"Look\" finished</summary><result>Fine.</result>").more, "Fine.");
+        let own = |text: &str| waits(text).unwrap();
+        assert_eq!(own("<agent-message from=\"a1\">\nHalf way.\n</agent-message>"), ("a1".into(), "Half way.".into()));
+        assert_eq!(own("<agent-message from=\"a1\">\n[Subagent hand-back] The text below is the final report of a subagent. The report follows:\n  Two are broken:\n\n    - one\n</agent-message>").1, "Two are broken:\n\n  - one");
+        assert_eq!(waits("next"), None);
+    }
+
+    #[test]
     fn says_what_ended_in_the_background() {
         let of = |text: &str| notice(text).text;
         assert_eq!(of("<status>completed</status><summary>Background command \"x\" completed (exit code 0)</summary>"), "Background command \"x\" completed (exit code 0)");
@@ -422,6 +496,7 @@ mod tests {
         assert_eq!(message_from(&json!({ "kind": "peer", "from": "ab5", "senderTaskId": "ab5", "body": "Half way." })).unwrap().text, "Message from @ab5");
         assert_eq!(message_from(&json!({ "kind": "peer", "from": "notes", "body": "Hello." })).unwrap().text, "Another Claude session sent a message:");
         assert_eq!(message_from(&json!({ "kind": "human" })), None);
+        assert_eq!(message_from(&json!({ "kind": "peer", "from": "a1", "senderTaskId": "a1", "name": "web-fetch", "webFetchReport": true, "handbackReportText": "Not found." })), None);
     }
 
     #[test]

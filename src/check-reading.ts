@@ -174,6 +174,24 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await say('go on', 'The helper is done.');
   await until('that it finished', () => step() === 'Agent "Look around" finished · 8s' && !on('.box .helper') && !reads('Waiting for'));
   await until('Claude to be done', idle);
+
+  await say('reports');
+  await until('what a helper says while Claude works', () => step() === 'Message from @Explore');
+  must(!on('.queue') && !reads('<agent-message') && on('.step .what.soft')?.textContent === 'Message from @Explore', 'It is a grey line of the terminal\'s, and no message of yours that waits');
+  await say('and the page', 'At nine, for three pears.');
+  const row = (word: string) => all('.talk .step').findLast((e) => e.querySelector('summary')!.innerText.includes(word))!;
+  const inside = async (word: string) => {
+    row(word).querySelector('summary')!.click();
+    await until(`what is in ${word}`, () => row(word).querySelector('.body'));
+    return [...row(word).querySelectorAll<HTMLElement>('.body')].map((e) => e.innerText.trim()).join(' / ');
+  };
+  must(step() === 'web-fetch Read the page Done (4 tool uses · 19.2k tokens · 13s)', 'The step should have the result, and a page that was read gets no line of its own');
+  must(parts().filter((p) => p === 'and the page').length === 1 && !reads('<agent-message') && !on('.queue'), 'Only your own words should be yours');
+  must(await inside('Read the page') === 'When is it open? / Open at nine.', 'What it was asked, and its report');
+  must(await inside('Count the pears') === 'Count all of them / Three pears.', 'What the one in the background was asked, and its report');
+  must(await inside('Message from') === 'Three pears.', 'Only the report');
+  done('shows what helpers report as Claude\'s terminal does, and never as words of yours');
+
   await say('leave it behind', 'HEARD "leave it behind"');
   await until('what still runs', () => parts().at(-1)?.endsWith(' · 1 shell still running'));
   done('shows what only the terminal tells: that Claude tries again, waits, or left something running');

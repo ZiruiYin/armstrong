@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.8.1**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
+**Version 0.8.2**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
 version.
 
 | Mark | Meaning |
@@ -52,6 +52,8 @@ The real Claude runs in its own terminal behind this view. **Terminal**, next to
 | The same words as in Claude's terminal, including why something did not run, and Claude Code's own notices | works | untested |
 | Live status from the terminal: retries, how long a command has been running, what Claude waits for or left running | works | untested |
 | A row on the box for each helper that works in the background | works | untested |
+| What a helper did and what it cost, on its step. Open the step for what it was asked and its report | works | untested |
+| A message from a helper is one closed grey line. It is never shown as a message of yours | works | untested |
 | Uses the full width of the window | works | untested |
 | Highlighting text copies it, in the conversation and in the terminal | works | untested |
 | A box to type in. Shift+Enter starts a new line, and all other keys work as they do in Claude | works | untested |
@@ -185,6 +187,12 @@ A workflow is a script with which Claude runs many agents at once, in phases. Wa
 - **Documentation** (2026-12-26): a shorter README with the steps to install on Windows and Mac, and clearer documents.
   Building from source is described in `SPEC.md`. Each release page shows only what is new in that version.
   Armstrong has the MIT license.
+- **0.8.2** (2026-12-28): what helpers (subagents) report is shown as in Claude's terminal.
+  - Fixed: a report that arrived while Claude was working looked like a long message from you, with raw tags in it. Now it
+    is one closed grey line, "Message from @Explore", which opens to the report.
+  - Fixed: the same report was shown on the box as "Queued" until Claude had read it.
+  - Fixed: the step of a helper did not say what came of it. Now it says, for example, "Done (4 tool uses · 19.2k tokens ·
+    13s)", and opens to the report instead of a note for Claude.
 - **0.8.1** (2026-12-26): **Reading uses the same words as Claude's terminal.**
   - New in Reading: why a command did not run (such as "Blocked by auto mode"), what ended in the background, files given
     to Claude, failed hooks, messages from other sessions, retries after an error, how long a command has been running, and

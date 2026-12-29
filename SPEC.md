@@ -148,6 +148,11 @@ the title, switch between the two, and what you typed goes along. Three things a
 - **Nothing is hidden without a sign.** A tool that Armstrong does not know gets a line too, with all it was given and
   gave back. Only the four that the terminal does not show either have none: ToolSearch, Yield, ReadNotifications and ListAgents. A screen that only Claude can draw is shown as Claude draws it: the terminal comes forward when
   Claude's box goes away, and the reading view comes back with the box. Notes that Claude hides are not shown here either.
+- **Helpers write to Claude, not to you.** A report or message from a helper is one closed grey line, "Message from @Explore",
+  also while it waits for Claude to read it. Claude's file puts it where your own messages stand, as raw text with a frame
+  around it for Claude. Its `origin` tells the difference: `peer` with a `senderTaskId` is a helper, and `handbackReportText` is the clean
+  report. The terminal shows no line for a report of `web-fetch` (`webFetchReport`), so Reading has none either. The step that
+  started the helper opens to the report: from its own result, or for one in the background from that message.
 - **Everything that folds starts closed.** There is no button to open all of it; for that there is the terminal.
 - **Sending.** Your text is typed into Claude's own box, in pieces of at most 240 letters, because Claude shows a
   longer one as a paste. Between two lines goes Ctrl+J. Then Armstrong waits until Claude has drawn it, and presses Enter. A key you press
@@ -471,7 +476,7 @@ tokens, with Opus 5.5, it took 8 seconds, and all but 1,400 tokens came from Cla
 real microphone for 25 seconds, out of sight and started in the same way, but not yet with the Record button itself.
 
 **With real Claude Code 2.1.358 on Windows**, for the words of the terminal: `npm run test:words` found the same words
-in the terminal and in Reading, in 66 cases. What happens while Claude works was tried in Armstrong with the real Claude and a pretend
+in the terminal and in Reading, in 72 cases. What happens while Claude works was tried in Armstrong with the real Claude and a pretend
 server: a command that counts, two helpers, a workflow, trying again after an error, a command left running, a question with a
 yes and with a no, an edit, and stopping. Auto mode's own question was read from a recording of the real terminal, and answered with the
 stand-in. Tested only with the made-up conversation: failed hooks, notes from an editor, and saved memories.

@@ -346,6 +346,30 @@ export function talk({ session, newSession, file, report, leave, settings, earli
         note({ type: 'queue-operation', operation: 'enqueue', content: told }, false);
       });
       await say('It looks.');
+    } else if (word === 'reports') {
+      // One helper reports while Claude is busy, and another one reads a page for it.
+      const from = (agentId, name, said, more) => {
+        const body = `[Subagent hand-back] The text below is the final report of a subagent this session delegated to. The report follows:\n  ${said}`;
+        const prompt = `<agent-message from="${agentId}">\n${body}\n</agent-message>`;
+        const origin = { kind: 'peer', from: agentId, senderTaskId: agentId, name, body, handback: true, handbackReportText: said, ...more };
+        note({ type: 'queue-operation', operation: 'enqueue', content: prompt }, false);
+        return () => takes(prompt, origin);
+      };
+      const takes = (prompt, origin) => {
+        note({ type: 'queue-operation', operation: 'remove', content: prompt }, false);
+        note({ type: 'attachment', attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin } });
+      };
+      await step('Agent', { description: 'Count the pears', prompt: 'Count all of them', subagent_type: 'Explore', run_in_background: true }, null, () => ['Async agent launched successfully.', { isAsync: true, status: 'async_launched', agentId: 'a7', description: 'Count the pears' }]);
+      const counted = from('a7', 'Explore', '**Three** pears.');
+      // It stays busy until you say something as well.
+      for (let i = 0; i < 600 && !queue.length && !stopped; i++) await wait(50);
+      counted();
+      for (const yours of queue.splice(0)) takes(yours, { kind: 'human' });
+      const read = from('a8', 'web-fetch', 'Open at **nine**.', { webFetchReport: true });
+      const elsewhere = ['This agent\'s report was delivered to you as a message from "a8" (its SubagentHandback call). Read it there; it is not repeated here.', '\n[Harness note, not part of the agent\'s report: WebFetch saved no files during this run.]'];
+      await step('Agent', { description: 'Read the page', prompt: 'When is it open?', subagent_type: 'web-fetch' }, null, () => ['x', { status: 'completed', agentId: 'a8', agentType: 'web-fetch', handbackReport: { text: 'Open at **nine**.' }, content: elsewhere.map((text) => ({ type: 'text', text })), totalDurationMs: 13_017, totalTokens: 19_152, totalToolUseCount: 4 }]);
+      read();
+      await say('At nine, for three pears.');
     } else if (word === 'words') {
       for (const l of sample(here).lines) note(l);
       await say('All of them.');

@@ -26,10 +26,12 @@ export type Body =
   | { as: 'flow'; run: string; task: string; home: string; name: string; about: string; phases: Phase[] };
 
 export interface Step { kind: 'step'; id: string; act: string; tool: string; target: string; about: string; no: string; wrong: string; given: Body[] }
-export interface Done { kind: 'done'; id: string; bad: boolean; refused: '' | 'you' | 'rule'; began: boolean; short: string; why: string; body: Body[] }
+export interface Done { kind: 'done'; id: string; bad: boolean; refused: '' | 'you' | 'rule'; began: boolean; short: string; why: string; body: Body[]; agent: string }
 export type Piece =
   | { kind: 'you'; said: Said[]; pictures: Body[] }
-  | { kind: 'command' | 'shell' | 'say' | 'wait'; text: string }
+  | { kind: 'command' | 'shell' | 'say'; text: string }
+  | { kind: 'wait'; text: string; agent: string; said: string }
+  | { kind: 'report'; agent: string; text: string }
   | { kind: 'think'; text: string; since: string }
   | { kind: 'cut' | 'note' | 'trouble' | 'recap'; text: string }
   | { kind: 'commandSaid' | 'shellSaid'; text: string; bad: boolean }
@@ -90,8 +92,8 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const bare = (text: string): string => text.replace(/\[(?:Image|Pasted text) #\d+[^\]]*\]/g, '').replace(/\s+/g, '');
 const wordsOf = (said: Said[]): string => said.map((s) => s.text).join('\n');
 
-/** What waits because Claude Code itself put it there. Its terminal does not show that either. */
-export const isNotice = (text: string): boolean => /^(<task-notification|Resume the paused workflow by calling: Workflow\(|Another Claude session sent a message:)/.test(text);
+/** What waits because Claude Code itself put it there. It is not yours, so it does not wait on the box. */
+export const isNotice = (text: string): boolean => /^(<task-notification|<agent-message from="|Resume the paused workflow by calling: Workflow\(|Another Claude session sent a message:)/.test(text);
 
 /** Pieces this long reach Claude as typed text. A longer one would be marked as pasted. */
 const PIECE = 240;
@@ -119,8 +121,8 @@ export function pieces(text: string): string[] {
 export class Talk {
   items: Item[] = [];
   asks: Ask[] = [];
-  /** Messages that Claude takes as soon as it can. `sure` when its file has them too. */
-  waiting: { text: string; sure: boolean; since: number }[] = [];
+  /** Messages that Claude takes as soon as it can. `sure` when its file has them too. From a helper: which one, and its words. */
+  waiting: { text: string; sure: boolean; since: number; agent?: string; said?: string }[] = [];
   seen: Look = NOTHING;
   model: string | null = null;
   effort: string | null = null;
@@ -148,6 +150,8 @@ export class Talk {
   private calm = 0;
   private sent: Chip[] = [];
   private lateDone = new Map<string, Done>();
+  /** What helpers reported, in the order of the file. */
+  private reports: { agent: string; text: string; at: number }[] = [];
   /** Parts of the file that you took back, of which the beginning was not read yet. */
   private gone: { from: number; to: number }[] = [];
   /** The command that an answer belongs to. */
@@ -258,6 +262,7 @@ export class Talk {
       this.items = this.items.filter((i) => i.heard);
       this.mark = 0;
       this.gone = [];
+      this.reports = [];
       this.from = part.from;
       this.source = source;
     } else this.items = [...this.items];
@@ -319,9 +324,10 @@ export class Talk {
         if (isNotice(piece.text)) this.flows.notice(piece.text);
         const at = this.waiting.findIndex((w) => !w.sure && bare(w.text) === bare(piece.text));
         if (at >= 0) this.waiting = this.waiting.map((w, i) => (i === at ? { ...w, sure: true } : w));
-        else this.waiting = [...this.waiting, { text: piece.text, sure: true, since: Date.now() }];
+        else this.waiting = [...this.waiting, { text: piece.text, sure: true, since: Date.now(), agent: piece.agent, said: piece.said }];
         return;
       }
+      case 'report': return void (this.reports = [...this.reports, { agent: piece.agent, text: piece.text, at: this.place }].sort((a, b) => a.at - b.at));
       case 'next': return this.leaves(piece.text);
       case 'commandSaid':
       case 'shellSaid': {
@@ -388,6 +394,23 @@ export class Talk {
     const at = this.items.findLastIndex((i) => i.kind === 'step' && i.id === done.id);
     if (at >= 0) this.items[at] = { ...(this.items[at] as Item & Step), done };
     else this.lateDone.set(done.id, done);
+  }
+
+  /** What the helper of this step reported, when only a message has it: the first one after this step. */
+  reportOf({ at, done }: Item & Step & { done?: Done }): string | undefined {
+    if (!done?.agent || done.body.length || at === undefined) return undefined;
+    return this.reports.find((r) => r.agent === done.agent && r.at > at)?.text;
+  }
+
+  /** What helpers say while Claude is busy. Its terminal shows that at once, but not what one read in the web for it. */
+  coming(): Item[] {
+    return this.waiting.flatMap(({ agent, said }, i): Item[] => {
+      const by = agent ? this.items.findLast((s) => s.kind === 'step' && s.act === 'helper' && s.done?.agent === agent) as Step | undefined : undefined;
+      if (!by || by.about === 'web-fetch') return [];
+      const target = `Message from @${by.about === 'Agent' ? 'general-purpose' : by.about}`;
+      const done: Done = { kind: 'done', id: '', bad: false, refused: '', began: false, short: '', why: '', body: said ? [{ as: 'words', text: said }] : [], agent: '' };
+      return [{ kind: 'step', key: -1 - i, id: '', act: 'message', tool: 'branch', target, about: '', no: '', wrong: '', given: [], done }];
+    });
   }
 
   /** A message does not wait any more. */

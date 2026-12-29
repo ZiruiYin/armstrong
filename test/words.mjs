@@ -35,6 +35,17 @@ export function sample(cwd, end = Date.now()) {
   const notice = (summary, status = 'completed', more = '') => you(`<task-notification>\n<task-id>b7</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<output-file>${P('o')}</output-file>\n${status ? `<status>${status}</status>\n` : ''}<summary>${summary}</summary>\n${more}</task-notification>`, { origin: { kind: 'task-notification' }, promptSource: 'system', turnOrigin: 'task_notification' });
   const lasted = (ms) => `<usage><total_tokens>1200</total_tokens><tool_uses>3</tool_uses><duration_ms>${ms}</duration_ms></usage>\n`;
   const peer = (from, body, more) => you(`Another Claude session sent a message:\n<agent-message from="${from}">\n${body}\n</agent-message>`, { isMeta: true, origin: { kind: 'peer', from, body, ...more }, promptSource: 'system', turnOrigin: 'peer' });
+  /** The same while Claude works, and as the report of a helper that is done. */
+  const busy = (from, name, body, more) => given('queued_command', { prompt: `<agent-message from="${from}">\n${body}\n</agent-message>`, commandMode: 'prompt', isMeta: true, origin: { kind: 'peer', from, senderTaskId: from, name, body, ...more } });
+  const report = (from, name, text) => busy(from, name, `[Subagent hand-back] The text below is the final report of a subagent this session delegated to. The report follows:\n${text.replace(/^/gm, '  ')}`, { handback: true, handbackReportText: text, ...(name === 'web-fetch' ? { webFetchReport: true } : {}) });
+  const elsewhere = (from) => `This agent's report was delivered to you as a message from "${from}" (its SubagentHandback call). Read it there; it is not repeated here.`;
+  /** What came of a helper that Claude waited for. Without all of these numbers, the terminal says nothing about it. */
+  const helped = (agentId, agentType, uses, tokens, ms) => ({
+    status: 'completed', prompt: 'x', agentId, agentType, handback: 'send', handbackReport: { text: 'Two are broken.', toolUseId: 'toolu_h' }, content: [{ type: 'text', text: elsewhere(agentId) }],
+    totalDurationMs: ms, totalTokens: tokens, totalToolUseCount: uses, canContinueAgent: true,
+    usage: { input_tokens: 2, cache_creation_input_tokens: 888, cache_read_input_tokens: 17305, output_tokens: 957, server_tool_use: { web_search_requests: 0, web_fetch_requests: 0 }, service_tier: 'standard', cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 888 }, inference_geo: '', iterations: [], speed: 'standard' },
+    toolStats: { readCount: 0, searchCount: 0, bashCount: 0, editFileCount: 0, linesAdded: 0, linesRemoved: 0, otherToolCount: uses },
+  });
 
   const bash = { command: 'npm publish', description: 'Publish it' };
   const edit = { file_path: P('info.md'), old_string: 'ten to five', new_string: 'ten to six' };
@@ -85,6 +96,10 @@ export function sample(cwd, end = Date.now()) {
   add('web', 'Web Search|"museum"|Did 1 search in 6s', tool('WebSearch', { query: 'museum' }, { query: 'museum', results: [{ tool_use_id: 's1', content: [{ title: 'Visit', url: 'https://example.com/visit' }] }], durationSeconds: 6.4, searchCount: 1 }, 'x'));
   add('skill', 'Skill|dataviz|Loaded skill', tool('Skill', { skill: 'dataviz' }, { success: true, commandName: 'dataviz' }, 'Launching skill: dataviz'));
   add('agent', 'Explore|Check the links|Backgrounded agent', tool('Agent', { ...helper, subagent_type: 'Explore', run_in_background: true }, { isAsync: true, status: 'async_launched', agentId: 'a2', description: helper.description, prompt: helper.prompt, outputFile: P('o'), canReadOutputFile: true }, 'Async agent launched successfully.'));
+  add('waitedfor', 'Explore|Check the links|Done (4 tool uses · 19.2k tokens · 13s)|Message from @Explore', tool('Agent', { ...helper, subagent_type: 'Explore' }, helped('a3', 'Explore', 4, 19_152, 13_017), 'x'), report('a3', 'Explore', 'Two are broken.'));
+  // What was read in the web for Claude is nowhere in the terminal.
+  add('fetched', 'web-fetch|Check the links|Done (1 tool use · 900 tokens)', tool('Agent', { ...helper, subagent_type: 'web-fetch' }, helped('a4', 'web-fetch', 1, 900, 800), 'x'), report('a4', 'web-fetch', 'Two are broken.'));
+  add('longest', 'Agent|Check the links|Done (21 tool uses · 1.2m tokens · 1h 2m 5s)', tool('Agent', helper, helped('a5', 'general-purpose', 21, 1_234_567, 3_725_000), 'x'));
   add('monitor', 'Monitor|errors in the build|Monitor started · task b9 · timeout 1h 30m', tool('Monitor', { command: 'tail -f x', description: 'errors in the build' }, { taskId: 'b9', timeoutMs: 5_400_000, persistent: false }, 'x'));
   add('stop', 'Stop Task|npm run dev · stopped', tool('TaskStop', { task_id: 'b2' }, { message: 'Successfully stopped task: b2 (npm run dev)', task_id: 'b2', task_type: 'local_bash', command: 'npm run dev' }, 'x'));
   add('send', 'Resuming agent a0cec54', tool('SendMessage', { to: 'a0cec54', summary: 's', message: 'Look again' }, { success: true, message: 'Resuming agent a0cec54', resumedAgentId: 'a0cec54' }, '{"success":true}'));
@@ -107,6 +122,9 @@ export function sample(cwd, end = Date.now()) {
   add('shellended', 'Background command "Start the page" completed (exit code 0)', notice('Background command "Start the page" completed (exit code 0)'));
   add('shellfailed', 'Background command "Start the page" failed with exit code 1', notice('Background command "Start the page" failed with exit code 1', 'failed'));
   add('agentended', 'Agent "Check the links" finished · 6s', notice('Agent "Check the links" finished', 'completed', `<result>46 of 48 work.</result>\n${lasted(6000)}`));
+  add('fetchended', 'web-fetch|Read the page|Backgrounded agent|Agent "Read the page" finished · 1m 3s',
+    tool('Agent', { ...helper, description: 'Read the page', subagent_type: 'web-fetch', run_in_background: true }, { isAsync: true, status: 'async_launched', agentId: 'a6', description: 'Read the page', prompt: helper.prompt, outputFile: P('o'), canReadOutputFile: true }, 'x'),
+    report('a6', 'web-fetch', 'Two are broken.'), notice('Agent "Read the page" finished', 'completed', `<result>${elsewhere('a6')}</result>\n${lasted(63_000)}`));
   add('event', 'Monitor event: error: x · errors in the build', notice('Monitor event: "errors in the build"', '', '<event>error: x</event>\n'));
   add('flowended', 'Dynamic workflow "Counts the fruit" completed · 6s', notice('Dynamic workflow "Counts the fruit" completed', 'completed', `<result>"Two"</result>\n${lasted(6000)}`));
   add('file', 'Read info.md (2 lines)', given('file', { filename: P('info.md'), content: { type: 'text', file: { filePath: P('info.md'), content: 'One\nTwo\n', numLines: 3, startLine: 1, totalLines: 3 } }, displayPath: 'info.md' }));
@@ -125,6 +143,8 @@ export function sample(cwd, end = Date.now()) {
   add('saved', 'Saved 2 memories', system('memory_saved', { writtenPaths: [P('a.md'), P('b.md')] }));
   add('killed', 'Background agents stopped', system('agents_killed', {}));
   add('peer', 'Message from @check-links', peer('ab5a5bd8', 'Half way there.', { senderTaskId: 'ab5a5bd8', name: 'check-links' }));
+  add('halfway', 'Message from @check-links', busy('ab5a5bd8', 'check-links', 'Half way there.'));
+  add('handedback', 'Message from @Explore', report('ab5a5bd9', 'Explore', 'All of it works.'));
   add('session', 'Another Claude session sent a message:', peer('notes', 'Hello there.', { name: 'notes' }));
   // A thought and what Claude says next are parts of one message.
   const [thinks, says] = [said({ type: 'thinking', thinking: 'I look at one thing.', signature: 'x' }), say('I found it.')];

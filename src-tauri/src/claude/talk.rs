@@ -79,13 +79,16 @@ pub enum Piece {
     /// `since`: the time on the line before it.
     Think { text: String, since: String },
     /// Something Claude does, and what came of it. `no` and `wrong` are what the terminal says about this one when
-    /// you say no and when it fails. Empty: what `Done` says. A `told` one is a whole sentence, with a sign as its tool.
+    /// you say no and when it fails. Empty: what `Done` says. A `told` one is a whole sentence, with a sign as its tool,
+    /// and so is a `message`, which is grey.
     Step { id: String, act: &'static str, tool: String, target: String, about: String, no: String, wrong: String, given: Vec<Body> },
     /// `refused`: by "you", by a "rule", or not. `began`: it was stopped after it began. `why` stands on a line of its
-    /// own below.
-    Done { id: String, bad: bool, refused: &'static str, began: bool, short: String, why: String, body: Vec<Body> },
-    /// A message that waits its turn, and one that does not wait any more.
-    Wait { text: String },
+    /// own below. `agent`: the helper that this started, or let go on.
+    Done { id: String, bad: bool, refused: &'static str, began: bool, short: String, why: String, body: Vec<Body>, agent: String },
+    /// What a helper reported. It belongs to the step with this helper, when that does not have it itself.
+    Report { agent: String, text: String },
+    /// A message that waits its turn, and one that does not wait any more. From a helper: which one, and what it `said`.
+    Wait { text: String, agent: String, said: String },
     Next { text: Option<String> },
     /// The conversation so far became this summary.
     Cut { text: String },
@@ -339,7 +342,7 @@ fn pieces(line: &Value, at: u64) -> Vec<Piece> {
     match line["type"].as_str() {
         Some("assistant") => from_claude(line, content),
         Some("user") if line["isCompactSummary"] == true => vec![Piece::Cut { text: text_of(content) }],
-        Some("user") if line["isMeta"] == true => words::message_from(&line["origin"]).map(|t| told(t, at)).unwrap_or_default(),
+        Some("user") if line["isMeta"] == true => from_others(&line["origin"], at),
         Some("user") => from_you(line, content, at),
         Some("system") => from_system(line),
         Some("attachment") => attached(line, at),
@@ -375,6 +378,13 @@ fn from_claude(line: &Value, content: &Value) -> Vec<Piece> {
         }
     }
     all
+}
+
+/// A message from a helper, or from another session.
+fn from_others(origin: &Value, at: u64) -> Vec<Piece> {
+    let text = origin["handbackReportText"].as_str().filter(|_| origin["senderTaskId"].is_string());
+    let report = text.map(|text| Piece::Report { agent: str_of(origin, "senderTaskId").into(), text: limit(text.into()) });
+    report.into_iter().chain(words::message_from(origin).map(|t| told(t, at)).unwrap_or_default()).collect()
 }
 
 fn from_you(line: &Value, content: &Value, at: u64) -> Vec<Piece> {
@@ -447,8 +457,8 @@ fn sentence(id: String, told: Told) -> Vec<Piece> {
     };
     let (no, wrong, about) = Default::default();
     vec![
-        Piece::Step { id: id.clone(), act: "told", tool: told.icon.into(), target: told.text, about, no, wrong, given: vec![] },
-        Piece::Done { id, bad: told.bad, refused: "", began: false, short: String::new(), why: String::new(), body },
+        Piece::Step { id: id.clone(), act: if told.soft { "message" } else { "told" }, tool: told.icon.into(), target: told.text, about, no, wrong, given: vec![] },
+        Piece::Done { id, bad: told.bad, refused: "", began: false, short: String::new(), why: String::new(), body, agent: String::new() },
     ]
 }
 
@@ -492,7 +502,7 @@ fn flow_ended(id: String, task: String, status: &str, summary: &str, result: &st
     let (no, wrong, about) = Default::default();
     vec![
         Piece::Step { id: id.clone(), act: "flowend", tool: state.into(), target: words::notice(text).text, about, no, wrong, given: vec![flow] },
-        Piece::Done { id, bad: state == "failed", refused: "", began: false, short: String::new(), why: String::new(), body },
+        Piece::Done { id, bad: state == "failed", refused: "", began: false, short: String::new(), why: String::new(), body, agent: String::new() },
     ]
 }
 
@@ -550,6 +560,9 @@ fn from_system(line: &Value) -> Vec<Piece> {
 fn attached(line: &Value, at: u64) -> Vec<Piece> {
     let what = &line["attachment"];
     // Given to Claude while it worked.
+    if what["type"] == "queued_command" && what["origin"]["kind"] == "peer" {
+        return from_others(&what["origin"], at);
+    }
     if what["type"] == "queued_command" {
         let mut inside = Vec::new();
         collect(&what["prompt"], &mut inside);
@@ -564,7 +577,12 @@ fn attached(line: &Value, at: u64) -> Vec<Piece> {
 fn queued(line: &Value) -> Vec<Piece> {
     let text = line["content"].as_str().map(str::to_string);
     // Claude Code's own notices wait in the same row. They count, or the wrong one would leave it.
-    vec![if line["operation"] == "enqueue" { Piece::Wait { text: text.unwrap_or_default() } } else { Piece::Next { text } }]
+    if line["operation"] != "enqueue" {
+        return vec![Piece::Next { text }];
+    }
+    let text = text.unwrap_or_default();
+    let (agent, said) = words::waits(&text).unwrap_or_default();
+    vec![Piece::Wait { text, agent, said }]
 }
 
 fn pull_request(line: &Value) -> Option<Piece> {
@@ -676,7 +694,8 @@ pub fn done(id: &str, line: &Value, result: &Value, content: &Value, failed: boo
         body.retain(|b| !matches!(b, Body::Text { text, .. } if text.trim().is_empty()));
         body.extend(pictures);
     }
-    Piece::Done { id: id.into(), bad, refused, began, short, why, body }
+    let agent = result["agentId"].as_str().or(result["resumedAgentId"].as_str()).unwrap_or_default().into();
+    Piece::Done { id: id.into(), bad, refused, began, short, why, body, agent }
 }
 
 #[derive(Default)]
@@ -764,7 +783,7 @@ fn went_well(line: &Value, result: &Value, text: String) -> Came {
         return well("Running in the background", vec![]);
     }
     if has("totalToolUseCount") {
-        return well("", written(text_of(&result["content"])));
+        return well(words::helped(result), written(words::report(result)));
     }
     if let Some(all) = result["results"].as_array() {
         let links: Vec<Link> = all
@@ -907,7 +926,7 @@ pub fn heard(event: &Value) -> Option<Value> {
         "MessageDisplay" => json!({ "what": "say", "id": event["message_id"], "at": event["index"], "text": event["delta"] }),
         "UserPromptSubmit" => {
             // Claude Code's own notices come this way too.
-            if str_of(event, "prompt").starts_with(GOES_ON) || str_of(event, "prompt").starts_with(FROM_OTHERS) {
+            if [GOES_ON, FROM_OTHERS, words::FROM_HELPER].iter().any(|own| str_of(event, "prompt").starts_with(own)) {
                 return None;
             }
             let Some(Piece::You { said, .. }) = words(str_of(event, "prompt"), vec![]).into_iter().next() else { return None };
@@ -1069,9 +1088,32 @@ mod tests {
         let done = user("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"build\" completed</summary>\n</task-notification>");
         assert!(matches!(&done[..], [Piece::Step { act: "told", tool, target, .. }, Piece::Done { bad: false, .. }] if tool == "run" && target == "Background command \"build\" completed"));
         let peer = of(json!({ "type": "user", "isMeta": true, "origin": { "kind": "peer", "name": "links", "from": "a1", "senderTaskId": "a1", "body": "Half way." }, "message": { "content": "hidden" } }));
-        assert!(matches!(&peer[..], [Piece::Step { target, .. }, Piece::Done { body, .. }] if target == "Message from @links" && body == &[Body::Words { text: "Half way.".into() }]));
+        assert!(matches!(&peer[..], [Piece::Step { act: "message", target, .. }, Piece::Done { body, .. }] if target == "Message from @links" && body == &[Body::Words { text: "Half way.".into() }]));
         let given = of(json!({ "type": "attachment", "attachment": { "type": "nested_memory", "displayPath": "app/CLAUDE.md", "content": { "content": "# App" } } }));
         assert!(matches!(&given[..], [Piece::Step { target, .. }, _] if target == "Loaded app/CLAUDE.md"));
+    }
+
+    #[test]
+    fn a_report_of_a_helper_is_not_yours() {
+        let report = "Two are broken.";
+        let origin = |kind: &str| json!({ "kind": "peer", "from": "a1", "senderTaskId": "a1", "name": kind, "body": "[Subagent hand-back] The report follows:\n  Two are broken.", "handbackReportText": report, "webFetchReport": kind == "web-fetch" });
+        let working = |origin: Value| of(json!({ "type": "attachment", "attachment": { "type": "queued_command", "prompt": "<agent-message from=\"a1\">\nraw\n</agent-message>", "isMeta": true, "origin": origin } }));
+        let resting = |origin: Value| of(json!({ "type": "user", "isMeta": true, "origin": origin, "message": { "content": "Another Claude session sent a message:\nraw" } }));
+        let kept = Piece::Report { agent: "a1".into(), text: report.into() };
+        for all in [working(origin("Explore")), resting(origin("Explore"))] {
+            assert!(matches!(&all[..], [first, Piece::Step { act: "message", target, .. }, Piece::Done { body, .. }] if *first == kept && target == "Message from @Explore" && body == &[Body::Words { text: report.into() }]), "{all:?}");
+        }
+        assert_eq!([working(origin("web-fetch")), resting(origin("web-fetch"))], [[kept.clone()], [kept]]);
+        let half = working(json!({ "kind": "peer", "from": "a1", "senderTaskId": "a1", "name": "Explore", "body": "Half way." }));
+        assert!(matches!(&half[..], [Piece::Step { act: "message", .. }, Piece::Done { body, .. }] if body == &[Body::Words { text: "Half way.".into() }]));
+        // Your own words, sent while Claude works, stay yours.
+        assert_eq!(working(json!({ "kind": "human" })), [you("<agent-message from=\"a1\">\nraw\n</agent-message>")]);
+        assert_eq!(heard(&json!({ "hook_event_name": "UserPromptSubmit", "prompt": "<agent-message from=\"a1\">\nraw\n</agent-message>" })), None);
+
+        let agent = |result: Value| match done("t", &Value::Null, &result, &json!("x"), false, vec![]) { Piece::Done { agent, body, .. } => (agent, body.len()), _ => panic!() };
+        assert_eq!(agent(json!({ "isAsync": true, "agentId": "a1" })), ("a1".into(), 0));
+        assert_eq!(agent(json!({ "success": true, "message": "Resuming agent a1", "resumedAgentId": "a1" })), ("a1".into(), 0));
+        assert_eq!(agent(json!({ "agentId": "a1", "totalToolUseCount": 1, "handbackReport": { "text": report } })), ("a1".into(), 1));
     }
 
     #[test]
@@ -1119,7 +1161,7 @@ mod tests {
         assert_eq!(well(json!({ "type": "text", "file": { "content": "a\nb", "numLines": 2, "startLine": 5, "totalLines": 40 } }), "").0, "2 lines");
         assert_eq!(well(json!({ "filenames": ["a.rs", "b.rs"], "numFiles": 2, "mode": "files_with_matches" }), "").0, "2 files");
         assert_eq!(well(json!({ "filenames": [], "numFiles": 0, "content": "a:1\na:2", "numLines": 2 }), "").0, "2 lines");
-        assert_eq!(well(json!({ "totalToolUseCount": 1, "totalDurationMs": 61_000, "content": [{ "type": "text", "text": "Three places." }] }), ""), (String::new(), vec![Body::Words { text: "Three places.".into() }]));
+        assert_eq!(well(json!({ "totalToolUseCount": 1, "totalDurationMs": 61_000, "content": [{ "type": "text", "text": "Three places." }] }), ""), ("Done (1 tool use · 1m 1s)".into(), vec![Body::Words { text: "Three places.".into() }]));
         assert_eq!(well(json!({ "isAsync": true, "status": "async_launched" }), "x").0, "Backgrounded agent");
         assert_eq!(well(json!({ "success": true, "commandName": "x" }), "x").0, "Loaded skill");
         assert_eq!(well(json!({ "success": true, "message": "Resuming agent a0" }), "{}").0, "Resuming agent a0");
@@ -1248,8 +1290,10 @@ mod tests {
 
     #[test]
     fn messages_that_wait_and_pull_requests() {
-        assert_eq!(of(json!({ "type": "queue-operation", "operation": "enqueue", "content": "next" })), [Piece::Wait { text: "next".into() }]);
-        assert_eq!(of(json!({ "type": "queue-operation", "operation": "enqueue", "content": "<task-notification>x" })), [Piece::Wait { text: "<task-notification>x".into() }]);
+        let waits = |text: &str, agent: &str, said: &str| assert_eq!(of(json!({ "type": "queue-operation", "operation": "enqueue", "content": text })), [Piece::Wait { text: text.into(), agent: agent.into(), said: said.into() }]);
+        waits("next", "", "");
+        waits("<task-notification>x", "", "");
+        waits("<agent-message from=\"a1\">\nHalf way.\n</agent-message>", "a1", "Half way.");
         assert_eq!(of(json!({ "type": "queue-operation", "operation": "dequeue" })), [Piece::Next { text: None }]);
         assert_eq!(of(json!({ "type": "attachment", "attachment": { "type": "queued_command", "prompt": "next" } })), [you("next")]);
         assert_eq!(of(json!({ "type": "pr-link", "prNumber": 12, "prUrl": "https://github.com/a/b/pull/12" })), [Piece::Link { name: "PR #12".into(), url: "https://github.com/a/b/pull/12".into() }]);
