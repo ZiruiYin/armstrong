@@ -22,8 +22,8 @@ const parts = () => all('.talk > *').map((e) => e.textContent ?? '');
 const reads = (word: string) => parts().some((p) => p.includes(word));
 const rows = () => all('.box .row .name').map((e) => e.textContent);
 const terminal = () => findScreen(tab()!.id)!.text();
-/** It is done: the file has the end of it too. */
-const idle = () => ['time', 'command', 'shell', undefined].includes(talk().items.at(-1)?.kind) && talk().seen.box && talk().seen.working === null && store.statusOfTab(store.now(), tab()!) !== 'working';
+/** It is done: the file has the end of it too, and a question that was answered is over. That takes a moment longer. */
+const idle = () => ['time', 'command', 'shell', undefined].includes(talk().items.at(-1)?.kind) && talk().seen.box && talk().seen.working === null && !talk().asks.length && store.statusOfTab(store.now(), tab()!) !== 'working';
 
 function write(text: string): void {
   const el = area();
