@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.8.2**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
+**Version 0.8.3**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
 version.
 
 | Mark | Meaning |
@@ -65,6 +65,7 @@ The real Claude runs in its own terminal behind this view. **Terminal**, next to
 | Paste a picture into the box | works | untested |
 | Drop files on the window to give them to Claude | untested | untested |
 | Claude's questions appear in the box with Claude's own answers. Or say no in your own words | works | untested |
+| A message sent just after an answer is a message, and does not change the answer | works | checked |
 | Plans are shown as text. Accept them, or say what to change | works | untested |
 | Messages sent while Claude works wait above the box. The up arrow takes them back | works | untested |
 | Esc stops Claude. Esc twice goes back to an earlier message | works | untested |
@@ -187,6 +188,11 @@ A workflow is a script with which Claude runs many agents at once, in phases. Wa
 - **Documentation** (2026-12-26): a shorter README with the steps to install on Windows and Mac, and clearer documents.
   Building from source is described in `SPEC.md`. Each release page shows only what is new in that version.
   Armstrong has the MIT license.
+- **0.8.3** (2026-12-29): a message sent just after an answer is a message.
+  - Fixed: a message sent within a moment of saying yes to Claude's question could count as a no, and stop the command
+    that was just allowed. Now it goes to Claude as an ordinary message.
+  - Fixed: a message sent in the same moment could leave a stray number in the box.
+  - Fixed: a question that was answered could count as open until the command was over, mostly on a slow computer.
 - **0.8.2** (2026-12-28): what helpers (subagents) report is shown as in Claude's terminal.
   - Fixed: a report that arrived while Claude was working looked like a long message from you, with raw tags in it. Now it
     is one closed grey line, "Message from @Explore", which opens to the report.

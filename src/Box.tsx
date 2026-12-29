@@ -123,6 +123,8 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
       talk.setDraft({ text: '', caret: 0, chips: [], shell: false });
     }
     setOpen(null);
+    // Just after your answer, the question still counts as open. This is not an answer to it, and goes when it is over.
+    if (ask && talk.answered(ask) && !(await talk.closes(ask))) return talk.giveBack(what);
     // Claude's side chat has a panel of its own. While it is open, this goes on with the same chat there.
     const btw = !what.shell && !what.chips.length && /^\/btw(?:\s+([\s\S]*))?$/.exec(full);
     if (btw) {
@@ -175,6 +177,11 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
     else void talk.refuse(ask, words);
   };
 
+  /** What you typed is an answer in your own words, as long as you did not answer yet. */
+  const enter = (meant: boolean) => {
+    if (!ask || talk.answered(ask)) void send();
+    else if (meant && text.trim()) answerInWords();
+  };
   /** You were still typing a message when the question came up. The Enter for that is not an answer. */
   const justAsked = () => Date.now() - came.current < 700;
 
@@ -377,7 +384,7 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
       if (e.key === ' ' && !text && row.tick !== undefined) return eat(row.pick);
       if (e.key === 'Enter' && sel >= 0) return eat(() => (row.enter ?? row.pick)());
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey) return eat(() => (ask ? text.trim() && !justAsked() && answerInWords() : void send()));
+    if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey) return eat(() => enter(!justAsked()));
     if (e.key === 'Enter' && !e.shiftKey) return eat(() => insertLine(box));
     if (e.key === 'Escape') return eat(escape);
     if (e.key === 'Backspace' && shell && !text) return eat(() => talk.setDraft({ shell: false }));
@@ -508,7 +515,7 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
         {talk.model && <button className="tool-btn model" title="Choose another model" onClick={() => command('/model')}>{talk.model}</button>}
         {talk.effort && <button className="tool-btn effort" title="How long Claude thinks" onClick={() => command('/effort')}>{talk.effort}<span className="long">effort</span></button>}
         {working && <button className="stop" title="Esc" onClick={() => talk.stop()}>Stop</button>}
-        {(!working || ready) && <button className={ready ? 'send ready' : 'send'} aria-disabled={!ready} onClick={() => { if (ask) { if (text.trim()) answerInWords(); } else void send(); el.current?.focus(); }}>{shell ? 'Run' : ask ? 'Answer' : 'Send'}</button>}
+        {(!working || ready) && <button className={ready ? 'send ready' : 'send'} aria-disabled={!ready} onClick={() => { enter(true); el.current?.focus(); }}>{shell ? 'Run' : ask ? 'Answer' : 'Send'}</button>}
       </div>
     </section>
   );

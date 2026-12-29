@@ -209,6 +209,8 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     const here = new Promise((r) => { pick = r; });
     dialog = { head, choices, at, pick: (n) => pick(n) };
     draw();
+    // Its screen can be ahead of what it tells.
+    if (/ late /.test(inputs.command)) await wait(200);
     const there = tell('PermissionRequest', { tool_name: name, tool_input: inputs }, cut.signal).then((r) => r?.hookSpecificOutput?.decision);
     const said = await Promise.race([here, there.then((d) => (d ? { allow: d.updatedInput ?? inputs } : here))]);
     dialog = null;
@@ -224,7 +226,12 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
     await tell('PreToolUse', { tool_name: name, tool_input: inputs, tool_use_id: id });
     uses(id, name, inputs);
-    const yes = ask ? await may(name, inputs, ...ask) : { inputs };
+    let yes = ask ? await may(name, inputs, ...ask) : { inputs };
+    // A slow command can still be stopped after a yes. To the real one that is the same as a no.
+    if (yes && /^slow /.test(inputs.command)) {
+      for (let i = 0; i < 25 && !stopped; i++) await wait(100);
+      if (stopped) yes = null;
+    }
     if (!yes) {
       result(id, 'The user doesn\'t want to proceed with this tool use. STOP what you are doing and wait for the user to tell you how to proceed.', 'User rejected tool use', true, { toolDenialKind: 'user-rejected', toolDenialBeforeRun: true, toolDenialByPerson: true });
       note({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });

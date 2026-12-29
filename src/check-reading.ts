@@ -146,6 +146,22 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   await until('Claude to be done', idle);
   done('asks what Claude asks, with its own answers: a yes, a no in your words, or an answer in the terminal');
 
+  // The question counts as open a moment longer than Claude shows it.
+  for (const [command, when, words] of [['slow publish ask', 'at once', 'and then this'], ['slow publish ask', 'when its choices are gone', 'and after that this'], ['slow late publish ask', 'after a question that was drawn before it was told', 'and this at last']] as const) {
+    await say(`run ${command}`);
+    await until('the question about a slow command', () => rows().length === 3 && on('.list')?.textContent?.includes(command));
+    hit('1');
+    if (when !== 'at once') await until('its choices to go', () => !rows().length);
+    write(words);
+    await wait(30);
+    hit('Enter');
+    await until(`an answer to what was sent ${when}`, () => reads(`HEARD "${words}"`));
+    await until('Claude to be done', idle);
+    must(all('.talk .step summary').at(-1)?.innerText.replace(/\s+/g, ' ').startsWith(`Ran ${command}`), `What is sent ${when} after a yes should not stop what you said yes to`);
+    must(area().value === '', `Nothing should be left in the box after what was sent ${when}`);
+  }
+  done('takes what you send just after a yes as a message, not as a no');
+
   await say('ask');
   await until('its first question', () => rows().join().startsWith('Red') && rows().length === 2);
   hit('2');

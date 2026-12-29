@@ -475,6 +475,7 @@ export class Talk {
         // Its screen may have been seen before this came. It is not a screen of Claude's own after all.
         clearTimeout(this.noticing);
         this.noticed = '';
+        this.lookSoon(50);
         break;
       case 'asked': this.asks = this.asks.filter((a) => a.id !== news.ask); break;
       case 'end': this.ended = heard; break;
@@ -555,6 +556,16 @@ export class Talk {
   get ask(): Ask | undefined { return this.asks.find((a) => a.id === this.open) ?? this.asks[0]; }
   /** Claude has drawn this question with its own choices. */
   shows(ask: Ask): boolean { return ask.id === this.open; }
+  /** The question that one of its choices is being pressed for. */
+  private picked = 0;
+  /** You answered it, or it went from Claude's screen. It counts as open for a moment longer, as it may only be drawn again. */
+  answered(ask: Ask): boolean { return ask.id === this.picked || (this.shows(ask) && !this.seen.ask); }
+  /** Waits for that moment. No when the question is still open after all. */
+  async closes(ask: Ask): Promise<boolean> {
+    const over = () => !this.asks.some((a) => a.id === ask.id);
+    await this.until(() => over() || !this.answered(ask), 8000);
+    return over();
+  }
 
   /** Which question is open in its terminal. One that was there and went away has been answered. */
   private compare(): void {
@@ -931,14 +942,21 @@ export class Talk {
       if (steps) await screen.write((steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(steps)));
       if (await this.until(() => at() === text, 1000)) await screen.write('\r');
     };
-    for (let tries = 0; tries < 3 && open(); tries++) {
-      if (!(await this.until(there, 1500))) break;
-      await press(this.screen!);
-      if (await this.until(() => !open() || !there(), 1200)) return;
+    this.picked = ask.id;
+    try {
+      for (let tries = 0; tries < 3 && open(); tries++) {
+        if (!(await this.until(there, 1500))) break;
+        // So that this is known as its dialog, also when it was drawn before the question came.
+        this.lookNow();
+        await press(this.screen!);
+        if (await this.until(() => !open() || !there(), 1200)) return void (await this.until(() => !open(), 1000));
+      }
+      // Its terminal shows something else. Yes and no can be said without it.
+      if (open() && /^yes$/i.test(text)) this.allow(ask);
+      else if (open() && /^no$/i.test(text)) this.key('\x1b');
+    } finally {
+      if (this.picked === ask.id) this.picked = 0;
     }
-    // Its terminal shows something else. Yes and no can be said without it.
-    if (open() && /^yes$/i.test(text)) this.allow(ask);
-    else if (open() && /^no$/i.test(text)) this.key('\x1b');
   }
 
   /** No, in your own words: Claude's own No, and then a message. Words given with the No look to Claude like a tool's. */

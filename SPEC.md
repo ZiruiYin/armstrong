@@ -162,6 +162,9 @@ the title, switch between the two, and what you typed goes along. Three things a
   terminal. Some of Claude's questions have no numbers, such as the one of auto mode when it cannot check something. There
   the arrows go to your choice, and Enter is only pressed once Claude has marked it. No in your own words is Claude's No, and then your words as a message. The answers to a set of
   questions go back through the hook. An Enter within 0.7 seconds after a question comes up does not answer it: it was meant for your message.
+  After an answer, a question counts as open until it has been gone from Claude's screen for 0.3 seconds, because Claude may only be
+  drawing it again. What is sent in that time waits for it to be over, and is a message, not a no.
+  Claude may draw a question before its hook tells of it. So its screen is looked at again when the hook comes, and before a choice is pressed.
 - **A `/` in the middle of a message**, after a space, lists the commands too, as Claude does. The one you pick is put there,
   as a word of the message. A path such as `/usr/bin` is not taken for one, and a whole name needs nothing more: Enter sends.
 - **The list behind `/`.** Claude tells other programs about a part of its commands only. So a second Claude, out
