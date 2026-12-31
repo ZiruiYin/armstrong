@@ -131,7 +131,7 @@ A workflow is a script with which Claude runs many agents at once, in phases. Wa
 | Drag tabs into any order. The order is kept | works | untested |
 | Rename a session from its tab or its title | works | checked |
 | Leaving Claude leaves a normal prompt. Start Claude brings it back | works | checked |
-| A session that moves to the background stays in its tab, with its dot, its name and the warning before closing. Closing the tab stops it | works | untested |
+| A session that moves to the background stays in its tab, with its dot, its name and the warning before closing. Closing the tab stops it | works | checked |
 | A scroll bar for the terminal: drag it, or click beside it to jump. In long full-screen sessions, positions in the middle are approximate | works | untested |
 | Pasting several lines in the terminal does not send them | works | untested |
 | Pasting a picture in the terminal | untested | untested |
