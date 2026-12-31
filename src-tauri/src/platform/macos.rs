@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn quotes_survive_the_shell() {
-        let said = in_login_shell(&format!("printf %s {}", quote("it's $HOME")), Path::new("/"), "", |_| ()).unwrap();
+        let said = answer_of(&mut in_login_shell(&format!("printf %s {}", quote("it's $HOME")), Path::new("/")), "", |_| ()).unwrap();
         assert!(String::from_utf8_lossy(&said.stdout).ends_with("it's $HOME"));
     }
 }
