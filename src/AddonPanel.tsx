@@ -18,7 +18,8 @@ export function AddonPanel({ s, project, tab }: { s: State; project: Project; ta
   const live = !!tab && !!liveIn(s, tab.id);
   const busy = !!tab && ['working', 'waiting'].includes(statusOfTab(s, tab));
   const oldSkills = !!tab && hasOldSkills(s, tab.id);
-  const leftClaude = !!tab && !live && s.prompts.includes(tab.id) && s.runs[tab.id]?.state === 'open' && s.claudeFound;
+  // With /background, Claude leaves the tab and works on. Starting it here again would cut that off.
+  const leftClaude = !!tab && !busy && s.prompts.includes(tab.id) && s.runs[tab.id]?.state === 'open' && s.claudeFound;
 
   return (
     <aside className="panel addon-panel" aria-label="Plugins, MCP servers and skills">

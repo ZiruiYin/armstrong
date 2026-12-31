@@ -99,6 +99,15 @@ export async function reading(folder: string, done: (what: string) => void): Pro
   must(!on('.chip') && all('.mine').at(-1)?.textContent?.includes('Pasted text, 30 lines'), 'The long text should be one thing in the message');
   done('sends every letter as you typed it, and a long pasted text as one thing');
 
+  hit('ArrowLeft');
+  await wait(600);
+  must(talk().face === 'reading' && !terminal().includes('THE LIST OF AGENTS'), 'The left arrow in an empty box should do nothing');
+  findScreen(tab()!.id)!.type('\x1b[D');
+  await until('what Claude does with that key', () => terminal().includes('THE LIST OF AGENTS'));
+  findScreen(tab()!.id)!.type('\x1b');
+  await until('the box again', () => talk().face === 'reading' && idle());
+  done('keeps the left arrow in an empty box to itself');
+
   await say('run npm test');
   await until('a step that runs, as Claude calls it', () => step() === 'Testing it all npm test 3s · 3 lines');
   await until('a step that ran', () => /^Ran npm test 2 lines/.test(step()) && reads('It ran.'));

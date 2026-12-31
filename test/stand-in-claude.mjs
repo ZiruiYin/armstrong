@@ -2,10 +2,13 @@
 // Typing: "work 3" is busy for 3 seconds, "ask" waits for an answer, "/clear" begins a new session,
 // "/exit" leaves, "learn name" adds a global skill, "pages 900" shows that many lines in full screen
 // and scrolls them itself until you type q ("pages 900 slow 500" takes 500 ms to answer), and anything else is answered.
+// "park 4" goes to the background and works for 4 seconds there, as after ← in an empty box: this one only shows it then.
+// "/background 4" does the same, and leaves. "stop" with its number, as an argument, ends it.
 // With -p it is asked one thing: about its commands, or to make a prompt of what you said out loud. There "slow",
 // "odd", "tool" and "limit" are things that can go wrong.
 // When it is started to listen, it writes down words as if you spoke: see hearing-claude.mjs.
 // In a folder called "talking", and when it is only looked at, it has a screen like Claude's: see talking-claude.mjs.
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -26,6 +29,22 @@ if (args[0] === 'plugin') {
     only('this-project@market', process.platform === 'win32' ? here.toUpperCase() : here),
     only('other-project@market', path.join(here, 'elsewhere')),
   ]));
+  process.exit();
+}
+
+const start = (more) => spawn(process.execPath, [process.argv[1], ...more], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+if (args[0] === '--away') {
+  // Claude has a program of its own for this, so what it starts is not below the shell of a tab.
+  start(args.slice(1));
+  process.exit();
+}
+if (args[0] === 'stop') {
+  for (const f of fs.globSync(path.join(root, 'sessions', '*.json').replaceAll('\\', '/'))) {
+    const { pid, jobId } = JSON.parse(fs.readFileSync(f, 'utf8') || '{}');
+    if (jobId !== args[1]) continue;
+    process.kill(pid);
+    fs.rmSync(f, { force: true });
+  }
   process.exit();
 }
 
@@ -67,9 +86,33 @@ const record = path.join(root, 'sessions', `${process.pid}.json`);
 fs.mkdirSync(path.dirname(record), { recursive: true });
 fs.mkdirSync(folder, { recursive: true });
 
-const report = (status) => fs.writeFileSync(record, JSON.stringify({ pid: process.pid, sessionId: id, cwd, startedAt, status, name: 'folder-1', nameSource: 'derived' }));
+const jobId = after('--job');
+let parkedJobId;
+const report = (status) => fs.writeFileSync(record, JSON.stringify({ pid: process.pid, sessionId: id, cwd, startedAt, status, name: 'folder-1', nameSource: 'derived', jobId, parkedJobId }));
 const note = (line) => fs.appendFileSync(file(), `${JSON.stringify({ sessionId: id, cwd, ...line })}\n`);
 const leave = () => { fs.rmSync(record, { force: true }); process.exit(); };
+
+if (jobId) {
+  // Like Claude, it has only a name of its own until something is said.
+  note({ type: 'ai-title', aiTitle: 'In the background' });
+  note({ type: 'agent-name', agentName: 'In the background' });
+  report('idle');
+  await new Promise((r) => setTimeout(r, 1200));
+  report('busy');
+  fs.appendFileSync(file(), fs.readFileSync(path.join(folder, `${after('--from')}.jsonl`), 'utf8').split('\n').filter((l) => l && !l.includes('"continued-in"')).map((l) => `${l}\n`).join(''));
+  note({ type: 'user', message: { role: 'user', content: 'said in the background' } });
+  await new Promise((r) => setTimeout(r, after('--works') * 1000));
+  report('idle');
+  await new Promise(() => setInterval(() => undefined, 1000));
+}
+/** Goes on in the background. Gives back its number there. */
+function moveAway(seconds) {
+  const next = crypto.randomUUID();
+  const number = next.slice(0, 8);
+  note({ type: 'continued-in', continuedInSessionId: next });
+  start(['--away', '--job', number, '--session-id', next, '--from', id, '--works', seconds]);
+  return number;
+}
 
 if (resumed && !fs.existsSync(path.join(folder, `${resumed}.jsonl`))) {
   console.log(`No conversation found with session ID: ${resumed}`);
@@ -160,6 +203,17 @@ report('idle'); // Only now is it listening.
 rl.on('line', async (line) => {
   const text = line.replace(/\x1b/g, '').trim();
   if (text === '/exit') return leave();
+  if (parkedJobId) return; // It only shows the other one.
+  const [, how, seconds] = /^(park|\/background) (\d+)$/.exec(text) ?? [];
+  if (how === 'park') {
+    parkedJobId = moveAway(seconds);
+    report('idle');
+    return console.log(`PARKED ${parkedJobId}`);
+  }
+  if (how) {
+    console.log(`backgrounded ${moveAway(seconds)}`);
+    return leave();
+  }
   if (text === '/clear') {
     id = crypto.randomUUID();
     report('idle');

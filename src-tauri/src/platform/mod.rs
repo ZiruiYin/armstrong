@@ -14,8 +14,10 @@ use crate::procs::{end_family, end_now};
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Questions to Claude that have no answer yet, by process number. Nothing once Armstrong is closing.
 static ASKING: Mutex<Option<Vec<u32>>> = Mutex::new(Some(Vec::new()));
@@ -39,6 +41,31 @@ fn answer_of(cmd: &mut Command, input: &str, began: impl FnOnce(u32)) -> io::Res
         asking.retain(|&p| p != pid);
     }
     answer
+}
+
+/// Run Claude without a window and return what it printed.
+pub fn run_claude(args: &[&str], cwd: &Path) -> io::Result<Output> {
+    ask_claude(args, cwd, "", |_| ())
+}
+
+/// The same, with something for it to read. `began` hears the number to stop it with.
+pub fn ask_claude(args: &[&str], cwd: &Path, input: &str, began: impl FnOnce(u32)) -> io::Result<Output> {
+    answer_of(&mut claude(args, cwd), input, began)
+}
+
+/// Have Claude do something that has to be done, also while Armstrong is closing. Says whether it did.
+pub fn tell_claude(args: &[&str], limit: Duration) -> bool {
+    let mut cmd = claude(args, &env::temp_dir());
+    let Ok(mut child) = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return false };
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        match child.try_wait() {
+            Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+            ended => return ended.is_ok_and(|e| e.is_some_and(|status| status.success())),
+        }
+    }
+    end_family(child.id(), end_now);
+    false
 }
 
 /// Nobody waits for this answer any more. The number is the one that `ask_claude` gave.

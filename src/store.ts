@@ -174,7 +174,9 @@ const status = (live: Live | undefined, started: boolean | undefined): Status =>
 export const statusOfTab = (s: State, tab: Tab): Status => status(liveIn(s, tab.id), s.saved.sessions[tab.sessionId]?.started);
 export const statusOfSession = (s: State, id: string): Status => status(s.running.find((l) => l.sessionId === id), true);
 
-const isBusy = (s: State, tab: Tab): boolean => statusOfTab(s, tab) === 'working';
+/** Closing this tab would cut a reply off, here or in what it has in the background. */
+const isBusy = (s: State, tab: Tab): boolean =>
+  statusOfTab(s, tab) === 'working' || s.running.some((l) => l.behind === tab.id && l.status === 'busy');
 
 /* ---------- Starting, stopping ---------- */
 
@@ -228,7 +230,9 @@ export async function restartTab(tabId: string): Promise<void> {
   findScreen(tabId)?.stopped();
   setRun(tabId, { state: 'starting' });
   await engine.tabClose(tabId).catch(() => undefined);
-  set({ running: now().running.filter((l) => l.tabId !== tabId), prompts: now().prompts.filter((t) => t !== tabId) });
+  // What it had in the background has stopped too.
+  const { sessionId } = homeOf(tabId)?.tab ?? {};
+  set({ running: now().running.filter((l) => l.tabId !== tabId && !(l.jobId && l.sessionId === sessionId)), prompts: now().prompts.filter((t) => t !== tabId) });
   setRun(tabId, null);
   await startTab(tabId);
 }
@@ -605,6 +609,18 @@ async function refreshMissing(also: string[] = []): Promise<void> {
 
 export const refresh = (): Promise<unknown> => Promise.all([refreshMissing(), refreshList(), refreshAddons()]);
 
+/** The same conversation has another id now. Its name, its ticks and its folder go along. */
+function goesOn(from: string, to: string): void {
+  const known = now().saved.sessions[from];
+  changeKnown(to, { ...known });
+  change((s) => ({
+    ...s,
+    projects: s.projects.map((p) => (p.folders.some((f) => f.sessions.includes(from))
+      ? { ...p, folders: p.folders.map((f) => ({ ...f, sessions: f.sessions.map((x) => (x === from ? to : x)) })) } : p)),
+  }));
+  if (known?.renamedAt) void rename(to, known.title);
+}
+
 function onRunning({ live: running, prompts }: Now): void {
   set({ running, prompts });
   for (const live of running) {
@@ -612,9 +628,11 @@ function onRunning({ live: running, prompts }: Now): void {
     const found = homeOf(live.tabId);
     if (!found || now().runs[live.tabId]?.state !== 'open') continue;
     if (found.tab.sessionId !== live.sessionId) {
-      // /clear or /resume inside Claude moved this tab to another session.
-      const addons = now().saved.sessions[found.tab.sessionId]?.addons;
-      changeKnown(live.sessionId, { addons });
+      // /clear or /resume inside Claude moved this tab to another session. In the background it is the same one,
+      // under another id.
+      const known = now().saved.sessions[found.tab.sessionId];
+      if (live.was === found.tab.sessionId) goesOn(live.was, live.sessionId);
+      else changeKnown(live.sessionId, { addons: known?.addons });
       changeProject(found.project.id, (p) => ({ ...p, tabs: p.tabs.map((t) => (t.id === live.tabId ? { id: t.id, sessionId: live.sessionId } : t)) }));
     }
   }

@@ -3,12 +3,12 @@
 use super::config_dir;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 /// Titles sit near the start or the end of a conversation file, and files can be very large.
 const PART: u64 = 64 * 1024;
@@ -20,6 +20,9 @@ pub struct Session {
     pub title: String,
     /// Milliseconds since 1970.
     pub updated: u64,
+    /// The session it went on in.
+    #[serde(skip)]
+    next: Option<String>,
 }
 
 fn is_id(name: &str) -> bool {
@@ -219,6 +222,9 @@ pub fn list(cwd: &str) -> Vec<Session> {
             }
         })
         .collect();
+    // Continued under another id: only the later one is in /resume.
+    let there: HashSet<String> = found.iter().map(|s| s.id.clone()).collect();
+    found.retain(|s| s.next.as_ref().is_none_or(|next| !there.contains(next)));
     found.sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id)));
     found
 }
@@ -246,12 +252,34 @@ fn read(path: &Path, id: String, updated: u64) -> Option<Session> {
     if head.iter().find(|l| l["entrypoint"].is_string()).is_some_and(by_program) {
         return None;
     }
-    // Continued under another id: only the later one is in /resume.
-    if continued_in(&tail).is_some_and(|next| path.with_file_name(format!("{next}.jsonl")).is_file()) {
+    // It went to the background, and nothing was said there yet: Claude cannot bring this one back, only the one before it.
+    if len <= PART && head.iter().any(|l| l["type"] == "agent-name") && !any_words(&head) {
         return None;
     }
     let title = title(&head, &tail)?;
-    Some(Session { id, title, updated })
+    Some(Session { id, title, updated, next: continued_in(&tail).map(Into::into) })
+}
+
+fn any_words(lines: &[Value]) -> bool {
+    lines.iter().any(|l| matches!(l["type"].as_str(), Some("user" | "assistant")))
+}
+
+/// Something was said in this session, so Claude can bring it back.
+pub fn began(id: &str) -> bool {
+    let Some(file) = file_of(id).and_then(|p| File::open(p).ok()) else { return false };
+    let mut head = Vec::new();
+    file.take(PART).read_to_end(&mut head).is_ok() && (head.len() as u64 == PART || any_words(&lines(&head)))
+}
+
+/// The session that this one went on in when it was moved to the background, and whether that was within the last minute.
+pub fn went_on(id: &str) -> Option<(String, bool)> {
+    let mut file = File::open(file_of(id)?).ok()?;
+    let about = file.metadata().ok()?;
+    let mut tail = Vec::new();
+    file.seek(SeekFrom::Start(about.len().saturating_sub(PART))).ok()?;
+    file.read_to_end(&mut tail).ok()?;
+    let just_now = about.modified().ok()?.elapsed().is_ok_and(|t| t < Duration::from_secs(60));
+    Some((continued_in(&lines(&tail))?.into(), just_now))
 }
 
 /// Whole lines only: a part may start or end in the middle of one.
@@ -419,6 +447,23 @@ mod tests {
         let said = json!({ "type": "user" });
         assert_eq!(continued_in(&[said.clone(), moved.clone()]), Some(next));
         assert_eq!(continued_in(&[moved, said]), None);
+    }
+
+    #[test]
+    fn a_session_in_the_background_without_words_is_not_listed() {
+        let dir = std::env::temp_dir().join(format!("armstrong-moved-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (one, two) = ("00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002");
+        let file = |id: &str| dir.join(format!("{id}.jsonl"));
+        let said = json!({ "type": "user", "message": { "content": "hello" } });
+        let named = format!("{}\n{}\n", json!({ "type": "ai-title", "aiTitle": "T" }), json!({ "type": "agent-name", "agentName": "T" }));
+        fs::write(file(one), format!("{said}\n{}\n", json!({ "type": "continued-in", "continuedInSessionId": two }))).unwrap();
+        fs::write(file(two), &named).unwrap();
+        assert_eq!(read(&file(one), one.into(), 0).unwrap().next.as_deref(), Some(two));
+        assert_eq!(read(&file(two), two.into(), 0), None);
+        fs::write(file(two), format!("{named}{said}\n")).unwrap();
+        assert_eq!(read(&file(two), two.into(), 0).unwrap().title, "T");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

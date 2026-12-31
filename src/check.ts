@@ -227,6 +227,8 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   if (!on('.session-row')!.getAttribute('style')?.includes('--age')) throw new Error('A session has no bar for its age');
   done('opens a past session and groups it');
 
+  await inBackground(done);
+
   store.newSession(project().id);
   await until('a third tab', () => shows('STAND-IN ready: new'));
   type('delete me');
@@ -452,6 +454,46 @@ async function first(folder: string, done: (what: string) => void): Promise<void
   await wait(600);
 }
 
+/** A session can go to the background, out of the tab's shell. To you it is the same one, in the same tab. */
+async function inBackground(done: (what: string) => void): Promise<void> {
+  const others = project().tabs.length;
+  const jobs = () => store.now().running.filter((l) => l.jobId);
+  store.newSession(project().id);
+  await until('a tab for the background', () => shows('STAND-IN ready: new'));
+  type('before it went');
+  await until('its title', () => title() === 'About before it went');
+  const [here, before] = [tab()!.id, tab()!.sessionId];
+  await store.rename(before, 'One name');
+  const folder = project().folders[0]!.id;
+  store.moveToFolder(project().id, before, folder);
+  type('park 9');
+  await until('work in the background', () => tab()!.sessionId !== before && status() === 'working');
+  if (tab()!.id !== here || title() !== 'One name' || !project().folders[0]!.sessions.includes(tab()!.sessionId)) throw new Error(`It should be the same session: ${title()}`);
+  void store.closeTab(here);
+  await until('a question about closing', () => store.now().question?.title === 'Claude is still working');
+  store.now().question!.answer(false);
+  await until('one line for it in the list', () => {
+    const ids = store.now().lists[project().id]?.map((l) => l.id) ?? [];
+    return ids.includes(tab()!.sessionId) && !ids.includes(before);
+  });
+  await until('the end of its work', () => status() === 'finished');
+  done('goes along with a session that moves to the background, and asks before closing cuts it off');
+
+  void store.restartTab(here);
+  await until('the same conversation, back in the tab', () => shows(`STAND-IN ready: resumed ${tab()!.sessionId}`) && shows('EARLIER said in the background') && status() === 'finished');
+  if (jobs().length || title() !== 'One name') throw new Error(`Nothing should be in the background now: ${JSON.stringify(jobs())}`);
+  done('a restart brings it back from the background');
+
+  const again = tab()!.sessionId;
+  type('/background 60');
+  await until('work without a Claude in the tab', () => tab()!.sessionId !== again && status() === 'working' && store.now().prompts.includes(here));
+  if (button('Start Claude')) throw new Error('Starting Claude would cut the work off');
+  store.moveToFolder(project().id, tab()!.sessionId, null);
+  await store.closeTab(here, true);
+  await until('nothing in the background', () => project().tabs.length === others && !jobs().length);
+  done('closing a tab stops what it has in the background');
+}
+
 /** How another window looks. */
 interface Look {
   label: string;
@@ -595,6 +637,10 @@ async function second(done: (what: string) => void): Promise<void> {
   const home = store.now().saved.projects.find(store.isAway)!.id;
   await other('its project and conversation', (l) => l.projects.join() === home && l.front === home && l.text.includes('EARLIER work 3'));
   done('brings back every window with its own projects');
+  // Closing Armstrong has to stop this one too.
+  await until('Claude in the tab', () => status() === 'finished');
+  type('/background 60');
+  await until('work in the background', () => status() === 'working' && store.now().running.some((l) => l.jobId && l.tabId === tab()!.id));
 }
 
 export async function run(folder: string, isFirst: boolean): Promise<void> {

@@ -3,7 +3,7 @@ use portable_pty::CommandBuilder;
 use std::env;
 use std::ffi::OsString;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Command;
 use std::sync::LazyLock;
 
 pub const NAME: &str = "mac";
@@ -53,33 +53,22 @@ fn claude_line(args: &[String]) -> String {
     format!("{} {}", claude_word(), args.join(" "))
 }
 
-fn in_login_shell(line: &str, cwd: &Path, input: &str, began: impl FnOnce(u32)) -> std::io::Result<Output> {
-    answer_of(
-        Command::new(login_shell())
-            .args(["-l", "-i", "-c", line])
-            .current_dir(cwd)
-            .env_clear()
-            .envs(ENV.iter().map(|(k, v)| (k, v))),
-        input,
-        began,
-    )
+fn in_login_shell(line: &str, cwd: &Path) -> Command {
+    let mut cmd = Command::new(login_shell());
+    cmd.args(["-l", "-i", "-c", line]).current_dir(cwd).env_clear().envs(ENV.iter().map(|(k, v)| (k, v)));
+    cmd
 }
 
-/// Run Claude without a window and return what it printed.
-pub fn run_claude(args: &[&str], cwd: &Path) -> std::io::Result<Output> {
-    ask_claude(args, cwd, "", |_| ())
-}
-
-/// The same, with something for it to read. `began` hears the number to stop it with.
-pub fn ask_claude(args: &[&str], cwd: &Path, input: &str, began: impl FnOnce(u32)) -> std::io::Result<Output> {
+/// Claude without a window.
+pub fn claude(args: &[&str], cwd: &Path) -> Command {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    in_login_shell(&claude_line(&args), cwd, input, began)
+    in_login_shell(&claude_line(&args), cwd)
 }
 
 pub fn claude_found() -> bool {
     env::var_os("ARMSTRONG_CLAUDE").is_some()
         || dirs::home_dir().is_some_and(|h| h.join(".local/bin/claude").is_file())
-        || in_login_shell("command -v claude", Path::new("/"), "", |_| ()).is_ok_and(|o| o.status.success())
+        || answer_of(&mut in_login_shell("command -v claude", Path::new("/")), "", |_| ()).is_ok_and(|o| o.status.success())
 }
 
 /// Make `link` lead to `folder`.

@@ -246,6 +246,11 @@ impl Tabs {
         });
     }
 
+    /// The open tabs of one window, or of all.
+    pub fn ids(&self, window: Option<&str>) -> Vec<String> {
+        self.open.lock().unwrap().iter().filter(|(_, t)| window.is_none_or(|w| t.window == w)).map(|(id, _)| id.clone()).collect()
+    }
+
     /// The shell of each open tab, by process number.
     pub fn shells(&self) -> HashMap<u32, String> {
         self.open.lock().unwrap().iter().map(|(id, t)| (t.pid, id.clone())).collect()

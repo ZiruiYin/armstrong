@@ -1,4 +1,4 @@
-use super::{answer_of, claude_word, from_claude, terminal_env};
+use super::{claude_word, from_claude, terminal_env};
 use portable_pty::CommandBuilder;
 use std::env;
 use std::ffi::{OsString, c_void};
@@ -6,7 +6,7 @@ use std::os::windows::ffi::OsStringExt;
 use std::os::windows::process::CommandExt;
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::process::{Command, Output};
+use std::process::Command;
 use std::sync::LazyLock;
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::HWND;
@@ -98,25 +98,17 @@ fn claude_line(args: &[String]) -> String {
     format!("& {} {}", claude_word(), args.join(" "))
 }
 
-/// Run Claude without a window and return what it printed.
-pub fn run_claude(args: &[&str], cwd: &Path) -> io::Result<Output> {
-    ask_claude(args, cwd, "", |_| ())
-}
-
-/// The same, with something for it to read. `began` hears the number to stop it with.
-pub fn ask_claude(args: &[&str], cwd: &Path, input: &str, began: impl FnOnce(u32)) -> io::Result<Output> {
+/// Claude without a window.
+pub fn claude(args: &[&str], cwd: &Path) -> Command {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    answer_of(
-        Command::new("powershell.exe")
-            .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
-            .arg(format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8; {}", claude_line(&args)))
-            .current_dir(cwd)
-            .env_clear()
-            .envs(ENV.iter().map(|(k, v)| (k, v)))
-            .creation_flags(CREATE_NO_WINDOW),
-        input,
-        began,
-    )
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
+        .arg(format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8; {}", claude_line(&args)))
+        .current_dir(cwd)
+        .env_clear()
+        .envs(ENV.iter().map(|(k, v)| (k, v)))
+        .creation_flags(CREATE_NO_WINDOW);
+    cmd
 }
 
 pub fn claude_found() -> bool {

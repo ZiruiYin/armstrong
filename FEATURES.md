@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.8.3**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
+**Version 0.8.4**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
 version.
 
 | Mark | Meaning |
@@ -131,6 +131,7 @@ A workflow is a script with which Claude runs many agents at once, in phases. Wa
 | Drag tabs into any order. The order is kept | works | untested |
 | Rename a session from its tab or its title | works | checked |
 | Leaving Claude leaves a normal prompt. Start Claude brings it back | works | checked |
+| A session that moves to the background stays in its tab, with its dot, its name and the warning before closing. Closing the tab stops it | works | untested |
 | A scroll bar for the terminal: drag it, or click beside it to jump. In long full-screen sessions, positions in the middle are approximate | works | untested |
 | Pasting several lines in the terminal does not send them | works | untested |
 | Pasting a picture in the terminal | untested | untested |
@@ -167,6 +168,11 @@ A workflow is a script with which Claude runs many agents at once, in phases. Wa
 ## Known limits
 
 - A half-finished reply, unsent text and other running commands do not come back after closing.
+- In **Terminal**, the left arrow in an empty prompt moves the session to the background and opens Claude's list of agents.
+  `/config` in Claude can turn that off. Tasks that are started from that list, or with `claude --bg`, belong to no tab and
+  go on after Armstrong closes.
+- If Armstrong crashes, a session in the background goes on. Its tab then says that it is open in another terminal, until
+  it is stopped from Claude's list, `claude agents`.
 - Claude deletes conversations after 30 days. A tab with a deleted conversation offers a new session.
 - The sessions list and the reading view depend on Claude's files and on what its terminal shows, and a Claude update can
   change both. **Terminal** always shows the original.
@@ -188,6 +194,13 @@ A workflow is a script with which Claude runs many agents at once, in phases. Wa
 - **Documentation** (2026-12-26): a shorter README with the steps to install on Windows and Mac, and clearer documents.
   Building from source is described in `SPEC.md`. Each release page shows only what is new in that version.
   Armstrong has the MIT license.
+- **0.8.4** (2026-12-30): a session in the background belongs to its tab.
+  - Fixed: a session that moved to the background showed a green dot while it was still working. Now the tab goes along with
+    it: the dot, the name, the folder, and Save Selection, which waits for the reply.
+  - Fixed: closing such a tab, its project or Armstrong gave no warning, and the session went on out of sight. Now there is a
+    warning, and closing stops it, as for any other tab. The conversation is kept.
+  - Fixed: the left arrow in an empty box moved the session to the background. In Reading it does nothing now.
+  - Fixed: the sessions list could show a session in the background that could not be opened yet.
 - **0.8.3** (2026-12-29): a message sent just after an answer is a message.
   - Fixed: a message sent within a moment of saying yes to Claude's question could count as a no, and stop the command
     that was just allowed. Now it goes to Claude as an ordinary message.

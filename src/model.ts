@@ -32,6 +32,12 @@ export interface Live {
   nameSince: number | null;
   startedAt: number;
   tabId: string | null;
+  /** It runs in the background, under this number. */
+  jobId: string | null;
+  /** The tab in which it went to the background, when something else runs there now. */
+  behind: string | null;
+  /** The session it was before it went to the background. */
+  was: string | null;
 }
 
 export interface Now {

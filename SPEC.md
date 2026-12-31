@@ -122,6 +122,17 @@ that were running, such as a dev server.
 - Closing a tab stops that session. It stays in the sessions list.
 - If you leave Claude, the tab stays a normal PowerShell, and the left panel offers **Start Claude**.
 - `/clear` and `/resume` typed inside Claude switch to another session. The tab follows.
+- **The background.** `/background`, or the left arrow in an empty prompt, makes Claude go on with the conversation in the
+  background: under another id, and below a program of Claude's own instead of the tab's shell. To you it is the same session,
+  so the tab goes along with it, with its name, its ticks and its folder.
+  - After the left arrow, the Claude in the tab stays and only shows the other one. Its file in `sessions/` names it in
+    `parkedJobId`, and its own `status` does not change any more. After `/background` it leaves, and the `continued-in` line at
+    the end of the conversation file says where it went.
+  - Until something is said there, Claude can only bring back the earlier id. So the tab keeps that one until then.
+  - Closing the tab, its project, its window or Armstrong also runs `claude stop <number>`. So does a restart, which then
+    brings the conversation back in the tab.
+  - The box in the reading view keeps the left arrow to itself. In the terminal it works as in Claude: the setting for
+    it, `leftArrowOpensAgents`, is not read from a session's own settings.
 - Keys match Windows Terminal: `Ctrl+Shift+T` new, `Ctrl+Shift+W` close, `Ctrl+Tab` next. Every other
   key goes to Claude. Browser keys such as F5 are switched off. `Ctrl` with `+`, `-` or `0` changes the text size.
 - Closing a project's tab keeps its sessions and folders. Adding the same folder again brings them back.
@@ -361,6 +372,8 @@ Claude's workflows: a script that starts many agents, in phases. Which ones ther
 | MCP servers: which there are | `~/.claude.json` and `.mcp.json`, only read | Both are described. That the first one goes by the repository's folder is not |
 | MCP servers off | `deniedMcpServers` in that settings file | The setting is. Using it for one session is not spelled out, but it works |
 | Working, waiting or finished | Watch `~/.claude/sessions/`. Fall back to `claude agents --json` | Only the fallback |
+| Which session went to the background, and where | `jobId` and `parkedJobId` in `~/.claude/sessions/`, and `continued-in` in the conversation file | **No** |
+| Stop a session in the background | `claude stop <number>` | Yes |
 | List and titles | Read the start and end of each conversation file | **No** |
 | What was said and done | Read the conversation file, and after that only what was added | **No** |
 | What it does at this moment, and its questions | `http` hooks in that settings file, to an address on this computer with a secret in it | Yes |
@@ -493,6 +506,10 @@ in full screen. A `/` in the middle of a message listed the real commands.
 **By hand, with real Claude Code 2.1.358 on Windows**, for workflows: the question, its raw script and back, a workflow with two
 phases, the panel while it ran, pausing it in Claude's own screen, letting it go on, and its end. What Claude writes when one is
 stopped, goes wrong, or is cut off by closing Claude was tried in its terminal, and not in Armstrong's window.
+
+**With real Claude Code 2.1.358 on Windows**, for sessions in the background, in Armstrong's own window: the left arrow in the
+box and in the terminal, coming back with Esc, a command that ran in the background with the dot at working, the question before
+closing, closing while it worked, `/background`, Start Claude after that, and closing Armstrong. Nothing was left running.
 
 **Not tested yet:** a Chinese input method, dropping files with a real mouse, the system's folder picker, bringing the window forward, a pull
 request made by real Claude in the reading view, and real Claude on a Mac.

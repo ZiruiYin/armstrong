@@ -40,6 +40,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
   let helpers = []; // The rows below its box.
   let dialog = null; // { head, choices, pick }, and `at` when its choices have no numbers.
   let own = null; // A screen of its own.
+  const agents = [' THE LIST OF AGENTS', '', ' Esc to go back'];
   let menu = -1;
   let queue = [];
   let stopped = false;
@@ -492,7 +493,8 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     if (k === '\x18') return void (chord = true);
     if (side?.focused && !own && !dialog) return sideKey(k);
     if (own) {
-      if (k === '\x1b') { own = null; command('model', '', 'Kept model as `Haiku 5.5`'); }
+      if (own === agents) own = k === '\x1b' ? null : own;
+      else if (k === '\x1b') { own = null; command('model', '', 'Kept model as `Haiku 5.5`'); }
     } else if (dialog) {
       if (k === '\x1b') dialog.pick(null);
       else if (dialog.at !== undefined) {
@@ -503,6 +505,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     } else if (k === '\x1b') {
       if (doing) stopped = true;
     } else if (k === '\x1b[Z') mode = (mode + 1) % 3;
+    else if (k === '\x1b[D' && !input) own = agents; // Claude also moves the session to the background then.
     else if (k === '\x1b[A' || k === '\x1b[B') {
       if (showsList()) menu = Math.max(0, Math.min(fits().length - 1, menu + (k === '\x1b[A' ? -1 : 1)));
       else if (k === '\x1b[A' && queue.length && !input) {

@@ -395,7 +395,6 @@ export function Box({ talk, recite, home, menu, over }: { talk: Talk; recite: Re
       if (e.key === 'ArrowUp' && !text && waiting.length) return eat(() => talk.recall());
       if (e.key === 'ArrowUp' && first && (!text || past.current !== null || box.selectionStart === 0)) return eat(() => recall(-1));
       if (e.key === 'ArrowDown' && last && past.current !== null) return eat(() => recall(1));
-      if (e.key === 'ArrowLeft' && !text) return eat(() => talk.key('\x1b[D'));
       if (e.key === 'ArrowDown' && !text && !ask) return eat(() => talk.key('\x1b[B')); // Such as “↓ to manage”.
       if (e.key === 'PageUp' || e.key === 'PageDown') return eat(() => document.querySelector('.reading')?.scrollBy({ top: (e.key === 'PageUp' ? -0.85 : 0.85) * window.innerHeight }));
     }

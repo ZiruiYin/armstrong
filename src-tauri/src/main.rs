@@ -29,6 +29,10 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Default)]
 struct Running(Mutex<live::Now>);
 
+/// What looks at the sessions that run.
+#[derive(Default)]
+struct Eyes(Mutex<live::Watcher>);
+
 /// The windows that can ask "Close anyway?". Before that, closing just closes.
 #[derive(Default)]
 struct ScreenReady(Mutex<HashSet<String>>);
@@ -118,7 +122,8 @@ fn close_window(app: AppHandle, window: WebviewWindow) {
         return quit(app, None);
     }
     let _ = window.hide();
-    app.state::<Tabs>().close_window(label);
+    let tabs = app.state::<Tabs>();
+    close_tabs(&app, &tabs.ids(Some(label)), || tabs.close_window(label));
     app.state::<ScreenReady>().0.lock().unwrap().remove(label);
     let _ = window.destroy();
 }
@@ -179,14 +184,22 @@ fn tab_resize(tabs: State<Tabs>, tab_id: String, size: Size) {
 }
 
 #[tauri::command(async)]
-fn tab_close(app: AppHandle, tabs: State<Tabs>, hooks: State<Hooks>, running: State<Running>, tab_id: String) {
+fn tab_close(app: AppHandle, tabs: State<Tabs>, hooks: State<Hooks>, tab_id: String) {
     hooks.forget(&tab_id);
-    tabs.close(&tab_id);
+    close_tabs(&app, std::slice::from_ref(&tab_id), || tabs.close(&tab_id));
     // Nothing runs there now. When the tab starts again, what is seen there is news again.
-    let mut now = running.0.lock().unwrap();
-    if now.forget(&tab_id) {
-        let _ = app.emit("running", now.clone());
-    }
+    look(&app, |_| ());
+}
+
+/// Closes these tabs, in the way that `close` does, and stops what they have in the background.
+fn close_tabs(app: &AppHandle, ids: &[String], close: impl FnOnce()) {
+    let leave = |eyes: &mut live::Watcher| ids.iter().flat_map(|id| eyes.leave(id)).collect::<Vec<_>>();
+    let behind = look(app, leave);
+    std::thread::scope(|s| {
+        s.spawn(|| live::stop(&behind));
+        close();
+    });
+    leave(&mut app.state::<Eyes>().0.lock().unwrap()); // Seen once more while they were closing.
 }
 
 /// Your yes to something that Claude asked through its hooks. `input` has your answers, if it asked for those.
@@ -373,23 +386,30 @@ fn quit(app: AppHandle, report: Option<String>) {
         let _ = window.hide();
     }
     platform::stop_asking();
-    app.state::<Tabs>().close_all();
+    let tabs = app.state::<Tabs>();
+    close_tabs(&app, &tabs.ids(None), || tabs.close_all());
     app.exit(0);
 }
 
-/// Watch which sessions are working, waiting or finished, and tell the screen when that changes.
+/// Look which sessions are working, waiting or finished, and tell the screens when that changed.
+fn look<T>(app: &AppHandle, then: impl FnOnce(&mut live::Watcher) -> T) -> T {
+    let eyes = app.state::<Eyes>();
+    let mut eyes = eyes.0.lock().unwrap();
+    let now = eyes.look(&app.state::<Tabs>().shells());
+    let running = app.state::<Running>();
+    let mut before = running.0.lock().unwrap();
+    if *before != now {
+        before.clone_from(&now);
+        let _ = app.emit("running", now);
+    }
+    then(&mut eyes)
+}
+
+/// Twice a second, as long as Armstrong runs.
 fn watch(app: AppHandle) {
     std::thread::spawn(move || {
-        let mut watcher = live::Watcher::default();
         for round in 1.. {
-            let now = watcher.look(&app.state::<Tabs>().shells());
-            let running = app.state::<Running>();
-            let mut before = running.0.lock().unwrap();
-            if *before != now {
-                before.clone_from(&now);
-                let _ = app.emit("running", now);
-            }
-            drop(before);
+            look(&app, |_| ());
             if round % 10 == 0 {
                 note_desktops(&app);
             }
@@ -540,6 +560,7 @@ fn main() {
     app.plugin(tauri_plugin_dialog::init())
         .manage(Tabs::default())
         .manage(Running::default())
+        .manage(Eyes::default())
         .manage(ScreenReady::default())
         .manage(Front::default())
         .manage(Hooks::open())
