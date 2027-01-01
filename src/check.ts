@@ -647,7 +647,11 @@ export async function run(folder: string, isFirst: boolean): Promise<void> {
   const passed: string[] = [];
   let failed: string | null = null;
   try {
-    const done = (what: string) => void passed.push(what);
+    let from = Date.now();
+    const done = (what: string) => {
+      passed.push(`${what} (${((Date.now() - from) / 1000).toFixed(1)}s)`);
+      from = Date.now();
+    };
     if (folder.includes('armstrong-words-')) await words(folder, done);
     else if (folder.includes('armstrong-reading-')) await (isFirst ? reading(folder, done) : readAgain(done));
     else await (isFirst ? first(folder, done) : second(done));

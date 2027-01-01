@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { look, NOTHING, type Look } from './claude';
+import { look, NOTHING, type Dialog, type Look } from './claude';
 import * as engine from './engine';
 import { Flows, type Phase } from './flows';
 import { findRecite } from './recite';
@@ -81,6 +81,9 @@ export interface Ask {
 }
 
 /** Something that goes with a message: a picture or file by its place, or a long text that was pasted. */
+/** What a side question waits for: that you answer Claude, or close a screen of its own. */
+export type Held = 'question' | 'screen';
+
 export interface Chip { name: string; path?: string; text?: string; url?: string }
 export interface Draft { text: string; caret: number; chips: Chip[]; shell: boolean }
 const EMPTY: Draft = { text: '', caret: 0, chips: [], shell: false };
@@ -89,6 +92,12 @@ export type Face = 'reading' | 'terminal' | 'own';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** To find the same text again. Claude changes spaces a little, and gives pictures a number. */
+/** For Claude's side chat: Enter would ask at once. */
+const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' ');
+/** Words that hold Claude's box, and that answer nothing. The last one makes room for yours. */
+const WAKE = '/btw side';
+/** Which question it is, in its own words. */
+const asking = (ask: Dialog): string => [ask.title, ...ask.about, ask.question].join('\n');
 const bare = (text: string): string => text.replace(/\[(?:Image|Pasted text) #\d+[^\]]*\]/g, '').replace(/\s+/g, '');
 const wordsOf = (said: Said[]): string => said.map((s) => s.text).join('\n');
 
@@ -559,7 +568,7 @@ export class Talk {
   /** The question that one of its choices is being pressed for. */
   private picked = 0;
   /** You answered it, or it went from Claude's screen. It counts as open for a moment longer, as it may only be drawn again. */
-  answered(ask: Ask): boolean { return ask.id === this.picked || (this.shows(ask) && !this.seen.ask); }
+  answered(ask: Ask): boolean { return ask.id === this.picked || (this.shows(ask) && !this.seen.ask && !this.seen.behind); }
   /** Waits for that moment. No when the question is still open after all. */
   async closes(ask: Ask): Promise<boolean> {
     const over = () => !this.asks.some((a) => a.id === ask.id);
@@ -569,16 +578,16 @@ export class Talk {
 
   /** Which question is open in its terminal. One that was there and went away has been answered. */
   private compare(): void {
-    const { ask, empty } = this.seen;
+    const { ask, behind, empty } = this.seen;
     if (!this.asks.length || empty) return;
-    if (!ask) {
+    if (!ask && !behind) {
       const open = this.open;
       if (this.ask?.id === open) this.closing ??= setTimeout(() => { this.closing = undefined; this.letGo(open); this.changed(); }, 300);
       return;
     }
     clearTimeout(this.closing);
     this.closing = undefined;
-    if (!ask.ready) return;
+    if (!ask?.ready) return;
     const words = bare([ask.title, ...ask.about, ask.question].join(''));
     // A workflow is asked about in its own words, without its name.
     const by = (a: Ask) => (a.step.act === 'flow' && a.step.about) || a.step.target;
@@ -605,6 +614,7 @@ export class Talk {
   private notice(): void {
     const { box, empty, typed } = this.seen;
     if (box) this.ever = true;
+    if (box) this.shut = '';
     if (box && Date.now() - this.ended > 3000) this.ended = 0;
     const own = !box && !empty && !this.asks.length;
     if (box && (this.own || this.aside)) {
@@ -823,6 +833,8 @@ export class Talk {
   private async sideFocus(screen: Screen, there: boolean): Promise<boolean> {
     const is = () => (look(screen.term).side?.focused ?? false) === there;
     for (let tries = 0; tries < 2 && !is(); tries++) {
+      // A question of Claude's would take these keys as its own.
+      if (!look(screen.term).side) return false;
       await this.chord(screen, '\t');
       await this.until(is, 3000);
     }
@@ -835,11 +847,10 @@ export class Talk {
     return !screen || this.sideFocus(screen, false);
   }
 
-  /** Words for Claude's side chat, on one line: Enter would ask at once. */
+  /** Words for Claude's side chat, on one line. */
   private async typeSide(screen: Screen, text: string): Promise<void> {
-    const line = text.replace(/\s*\n\s*/g, ' ');
-    for (let at = 0; at < line.length; at += 900) {
-      await screen.write(line.slice(at, at + 900));
+    for (const piece of oneLine(text).match(/.{1,900}/gsu) ?? []) {
+      await screen.write(piece);
       await wait(12);
     }
     await this.until(() => Date.now() - this.lastWrite > 100, 3000);
@@ -856,30 +867,63 @@ export class Talk {
     return !look(screen.term).side;
   }
 
+  /** Each question for the side chat, and each closing of it. The last one counts. */
+  private sides = 0;
+  /** The permission that words did not bring Claude's box back for, for example because an arrow was pressed before. */
+  private shut = '';
+
   /**
    * Asks in Claude's side chat: in a new one, or in the one it shows. Says what went wrong, and if a new one
    * began. After that the cursor is in Claude's box again, so that nothing else goes there by mistake.
+   * While Claude waits for you, its box may be away. `held` hears why, and says if the question is still wanted.
    */
-  async sideAsk(question: string, fresh: boolean): Promise<{ why: string | null; began: boolean }> {
+  async sideAsk(question: string, fresh: boolean, held: (by: Held | null) => boolean): Promise<{ why: string | null; began: boolean }> {
+    const no = (why: string) => ({ why, began: false });
     const screen = this.screen;
-    if (!screen) return { why: 'Claude is not running in this tab.', began: false };
-    if (!(await this.until(() => !this.sending, 15_000))) return { why: 'A message is still on its way to Claude. Ask again in a moment.', began: false };
+    if (!screen) return no('Claude is not running in this tab.');
+    this.sides++;
+    for (let since = Date.now(), tries = 0; ; await wait(100)) {
+      if (this.screen !== screen) return no('Claude is not running in this tab.');
+      const seen = look(screen.term);
+      if (this.ended && !seen.box) return no('Claude is not running in this tab.');
+      const free = !this.sending && !this.picked;
+      if (free && ((seen.box && !seen.behind) || (seen.ask?.ready && seen.ask.permits && this.shut !== asking(seen.ask)))) {
+        if (!held(null)) return no('');
+        const said = await this.sideSay(screen, question, fresh);
+        if (said) return said;
+        if (++tries > 3) return no('Claude’s side chat did not take the question. Ask again.');
+        continue;
+      }
+      const by = this.asks.length ? 'question' : this.own ? 'screen' : seen.ask ? 'question' : null;
+      if (by) [since, tries] = [Date.now(), 0];
+      else if (Date.now() - since > 15_000) return no(free ? 'Claude’s box did not come back. Claude’s terminal may say why.' : 'A message is still on its way to Claude. Ask again in a moment.');
+      if (!held(by)) return no('');
+    }
+  }
+
+  /** Types it there. Null when something came in between, and nothing was asked. */
+  private async sideSay(screen: Screen, question: string, fresh: boolean): Promise<{ why: string | null; began: boolean } | null> {
+    const now = () => look(screen.term);
     this.sending = true;
     try {
-      if (!(await this.until(() => look(screen.term).box, 15_000))) return { why: 'Claude shows a question or a screen of its own. When that is done, ask again.', began: false };
+      if (!(await this.sideWake(screen))) return null;
       // An old one, also one that was opened in the terminal, knows other things.
       if (fresh && !(await this.sideEnd(screen))) return { why: 'Claude’s side chat in the terminal did not close.', began: false };
-      const began = !look(screen.term).side;
+      const began = !now().side;
       if (began) {
-        if (look(screen.term).typed) await this.emptyBox();
-        await this.typeSide(screen, `/btw ${question}`);
-        await screen.write('\r');
-        // Enter may only have closed Claude's list of commands.
-        if (!(await this.until(() => !!look(screen.term).side, 3000)) && look(screen.term).typed.startsWith('/btw')) await screen.write('\r');
-        if (!(await this.until(() => !!look(screen.term).side, 8000))) return { why: 'Claude did not open its side chat.', began };
-      } else {
-        if (!(await this.sideFocus(screen, true))) return { why: 'The cursor did not go into Claude’s side chat.', began };
+        await screen.write('\x7f'.repeat(WAKE.length - '/btw '.length));
         await this.typeSide(screen, question);
+        // Enter for a question of Claude's would say yes to it.
+        if (!now().typed.startsWith('/btw')) return null;
+        await screen.write('\r');
+        const open = () => { const { side, box, ask } = now(); return !!side || (!box && !!ask); };
+        // Enter may only have closed Claude's list of commands.
+        if (!(await this.until(open, 3000)) && now().typed.startsWith('/btw')) await screen.write('\r');
+        if (!(await this.until(open, 8000))) return { why: 'Claude did not open its side chat.', began };
+      } else {
+        if (!(await this.sideFocus(screen, true))) return null;
+        await this.typeSide(screen, question);
+        if (!now().side?.focused) return null;
         const sent = Date.now();
         await screen.write('\r');
         await this.until(() => this.lastWrite > sent, 4000);
@@ -887,22 +931,56 @@ export class Talk {
       await this.sideFocus(screen, false);
       return { why: null, began };
     } finally {
-      this.sending = false;
-      this.calm = Date.now() + 500;
+      await this.sideRest(screen);
     }
   }
 
-  /** Ends Claude's side chat. */
+  /**
+   * Puts a few words in Claude's own box, and says whether they are there. While they are, a question of Claude's waits
+   * behind them, so that none of the next keys can be an answer to it. When Claude asks for permission already, its box
+   * comes back for two words or more, at once. Your own words come later: a number in them could be an answer.
+   */
+  private async sideWake(screen: Screen): Promise<boolean> {
+    const now = () => look(screen.term);
+    if (!(await this.sideFocus(screen, false))) return false;
+    if (now().typed) await this.emptyBox();
+    const { box, ask } = now();
+    if (!box && !(ask?.ready && ask.permits)) return false;
+    await screen.write(WAKE);
+    if (!(await this.until(() => now().typed === WAKE, 3000))) {
+      if (ask) this.shut = asking(ask);
+      return false;
+    }
+    // Its side chat comes back a moment after its box, and first looks as if the cursor were there.
+    if (!box) await this.until(() => !!now().side, 400);
+    return this.until(() => !now().side?.focused, 1500);
+  }
+
+  /** Takes those words away again. A question that waited comes back then. */
+  private async sideRest(screen: Screen): Promise<void> {
+    if (look(screen.term).typed.startsWith('/btw')) await this.emptyBox();
+    await this.until(() => !look(screen.term).behind, 1500);
+    this.sending = false;
+    this.calm = Date.now() + 500;
+  }
+
+  /** Ends Claude's side chat, as soon as its box is there. */
   async sideClose(): Promise<void> {
     const screen = this.screen;
-    if (!screen || !(await this.until(() => !this.sending, 15_000))) return;
+    const mine = ++this.sides;
+    const free = () => { const { box, behind } = look(screen!.term); return !this.sending && box && !behind; };
+    while (screen && !free()) {
+      await wait(100);
+      // A new question ends the old one itself.
+      if (this.screen !== screen || this.sides !== mine || this.ended) return;
+    }
+    if (!screen || !look(screen.term).side) return;
     this.sending = true;
     try {
-      await this.sideEnd(screen);
+      if (await this.sideWake(screen)) await this.sideEnd(screen);
       await this.sideFocus(screen, false);
     } finally {
-      this.sending = false;
-      this.calm = Date.now() + 500;
+      await this.sideRest(screen);
     }
   }
 
@@ -944,6 +1022,8 @@ export class Talk {
     };
     this.picked = ask.id;
     try {
+      // A side question may be on its way, with this one behind it.
+      await this.until(() => !this.sending, 15_000);
       for (let tries = 0; tries < 3 && open(); tries++) {
         if (!(await this.until(there, 1500))) break;
         // So that this is known as its dialog, also when it was drawn before the question came.

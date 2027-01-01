@@ -242,6 +242,14 @@ presses Claude's own keys in its terminal, and the answers come with Claude's ho
   The cursor stays in Claude's box, except for the moment that a question is typed in the side chat. Armstrong reads
   where it is from the side chat's last line ("ctrl+x tab to type here" when it is not there). Before a message, a key or
   Stop, the cursor goes back to the box, with Ctrl+X Tab and never with Esc, which would hide the side chat.
+- **While Claude waits for you.** When Claude asks for permission ("Do you want to …"), its box is away. It comes back when
+  two words or more arrive at once, and the permission stays open. It does not for a single key, or after another
+  key, such as an arrow. Then Enter would say yes, and a number would pick an answer. So `/btw side` goes first, every time, and
+  your own words only follow when that is seen in the box. While it is there, a permission that comes up just then waits
+  behind it and gets none of the keys. Before Enter, Armstrong looks again. When the box is empty, the permission comes back.
+  - In a list of choices or a plan, typed words would be the answer. There, on a screen of Claude's own, and when the
+    box does not come back, the question waits in the panel. It is asked when the box is there.
+  - Closing the panel then ends the side chat as soon as the box is there.
 - **Two ways to draw it.** In full screen, Claude draws its side chat as a column at the right, from the top down to its
   box, and its own lines are cut at the column's edge. Otherwise it is a frame right above its box. Armstrong finds both
   (`src/claude.ts`). Beside a column, only the part to its left is read as the conversation, so that Claude's line about
@@ -457,6 +465,7 @@ copied here. They stay where Claude keeps them.
 | Record hears nothing, or may not use the microphone | Claude's own words for it in the panel |
 | The Claude behind Recite wanted to use a tool | "Claude tried to do this instead of writing it down. Try again." |
 | A side question gets no answer | After 10 seconds without "Answering…": "No answer came. Claude's terminal may say why." |
+| A side question while Claude shows choices, a plan or its own screen | It waits, the panel says for what, and it is asked by itself after that |
 | The side chat was closed in the terminal | The next question starts a new one, and the panel says so |
 | Claude starts again while the side chat is open | The panel says that the next question begins a new side chat |
 
@@ -502,6 +511,11 @@ question that went on from the one before ("Teal"), messages after it, `/btw` fr
 Stop with the cursor in the side chat, closing, and a new one after that, which did not know the questions before. Claude's
 work stayed in sight all the time. Then the same, more briefly, with the frame above the box that Claude draws when it is not
 in full screen. A `/` in the middle of a message listed the real commands.
+
+**With real Claude Code 2.1.358 on Windows**, for the side chat while Claude waits, in Armstrong's own window: a new question, a
+follow-up and a long one while it asked for permission, a yes and a no after that, and closing the panel meanwhile. Permissions that
+came up at different moments while a side question was typed: none was allowed without a yes. A side question
+that waited: after an arrow in the terminal, at a list of choices, and at `/model`. Only in its terminal: edits, and pages from the web.
 
 **By hand, with real Claude Code 2.1.358 on Windows**, for workflows: the question, its raw script and back, a workflow with two
 phases, the panel while it ran, pausing it in Claude's own screen, letting it go on, and its end. What Claude writes when one is

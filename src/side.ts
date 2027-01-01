@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import * as engine from './engine';
-import type { Done, Step, Talk } from './talk';
+import type { Done, Held, Step, Talk } from './talk';
 
 /* Claude's side chat (/btw), in a panel beside the conversation. Claude answers from what it knows of the
    conversation, and what is asked there is no part of it. While the panel is open, it is one chat that you can
@@ -18,6 +18,8 @@ export interface Turn {
   answer: string | null;
   /** It could not be asked, or no answer came. */
   bad: string | null;
+  /** It was not asked yet: Claude waits for you first. */
+  held: Held | null;
   since: number;
   /** The helper of Claude's that answers it, once it is known. */
   agent: string | null;
@@ -76,11 +78,20 @@ export class Side {
   async ask(question: string): Promise<void> {
     const text = question.trim();
     if (!text || this.waiting) return;
-    const turn: Turn = { key: ++this.keys, question: text, steps: [], answer: null, bad: null, since: Date.now(), agent: null };
+    const turn: Turn = { key: ++this.keys, question: text, steps: [], answer: null, bad: null, held: null, since: Date.now(), agent: null };
     const fresh = !this.live;
     this.set({ open: true, turns: [...this.turns, turn], note: null });
     this.watch();
-    const { why, began } = await this.talk.sideAsk(text, fresh);
+    const { why, began } = await this.talk.sideAsk(text, fresh, (by) => {
+      const mine = this.turns.find((t) => t.key === turn.key);
+      if (!mine || mine.bad !== null) return false;
+      // Not for a moment only.
+      const held = Date.now() - turn.since > 600 ? by : null;
+      if (held !== mine.held) this.change(turn.key, { held, since: Date.now() });
+      return true;
+    });
+    // You closed it meanwhile.
+    if (!this.turns.some((t) => t.key === turn.key)) return void (why === null && !this.turns.length && this.talk.sideClose());
     // An answer came, so it was asked after all.
     if (why && this.turns.find((t) => t.key === turn.key)?.answer == null) return this.change(turn.key, { bad: why });
     this.live = true;
@@ -101,7 +112,7 @@ export class Side {
   /** What Claude's side chat reports. Only for the question that waits: what else it may be, nobody asked here. */
   hear(news: SideNews): void {
     const turn = this.waiting;
-    if (!turn || (turn.agent && turn.agent !== news.agent)) return;
+    if (!turn || turn.held || (turn.agent && turn.agent !== news.agent)) return;
     if (news.what === 'side') return this.change(turn.key, { answer: news.text, agent: news.agent });
     const { piece } = news;
     const steps = piece.kind === 'step'
@@ -135,7 +146,7 @@ export class Side {
       }
       const side = this.talk.seen.side;
       // Claude's own question or screen covers it.
-      if (!this.live || !this.talk.seen.box || side?.answering) {
+      if (!this.live || turn.held || !this.talk.seen.box || side?.answering) {
         this.still = 0;
         return;
       }

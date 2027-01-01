@@ -15,6 +15,8 @@ export interface Dialog {
   marked: number;
   /** Claude listens to the keys now. */
   ready: boolean;
+  /** It asks for permission. Its box is away then, but comes back for words. In other questions they would be the answer. */
+  permits: boolean;
 }
 
 /** A command that runs: what Claude calls it, the command as far as it is shown, and how long and how much so far. */
@@ -41,6 +43,8 @@ export interface Look {
   /** Other things Claude says around its box, such as a pull request or little room left. */
   notes: string[];
   ask: Dialog | null;
+  /** Its question waits behind what is typed in its box or its side chat. The question may be out of sight then. */
+  behind: boolean;
   /** Nothing has been drawn yet. */
   empty: boolean;
   model: string | null;
@@ -49,7 +53,7 @@ export interface Look {
   side: { focused: boolean; answering: boolean } | null;
 }
 
-export const NOTHING: Look = { box: false, typed: '', suggests: '', working: null, running: null, waits: '', still: '', helpers: [], mode: '', notes: [], ask: null, empty: true, model: null, effort: null, side: null };
+export const NOTHING: Look = { box: false, typed: '', suggests: '', working: null, running: null, waits: '', still: '', helpers: [], mode: '', notes: [], ask: null, behind: false, empty: true, model: null, effort: null, side: null };
 
 const LINE = /^\s*[─▔━]{10}/;
 const PROMPT = /^[❯>!](?:[\s\u00a0]|$)/;
@@ -57,6 +61,10 @@ const PROMPT = /^[❯>!](?:[\s\u00a0]|$)/;
 const CHOICE = /^(\s*)([❯>])?\s*(\d{1,2})\.\s+(\S.*)$/;
 /** Hints about keys that work in Claude's box. Armstrong's box has its own. */
 const HINT = /shift\+tab|for shortcuts|for agents|for shell mode|to interrupt|to edit in|\/effort$|to stash|to manage|\/tasks to see|^\W*$/i;
+
+const PERMITS = /^Do you want to /;
+const PERMIT_KEYS = /\b(tab to amend|enter to confirm)\b/i;
+const BEHIND = /^\s*(Send or clear your message to answer|Waiting for your answer…)/;
 
 /** Where Claude's box is: the line above it and the line below it. */
 export function boxIn(rows: string[]): { top: number; end: number } | null {
@@ -169,10 +177,11 @@ export function dialogIn(rows: string[], box: boolean): Dialog | null {
   // The question about a workflow ends with a warning on more than one line.
   const all = [...full(between), rows[above]?.trim() ?? ''];
   const warns = all.findIndex((r) => /^Dynamic workflows can /.test(r));
-  if (warns >= 0) return { title: head[0] ?? '', about: head.slice(1), notes: [all.slice(warns).join(' ')], question: '', choices, marked, ready };
+  if (warns >= 0) return { title: head[0] ?? '', about: head.slice(1), notes: [all.slice(warns).join(' ')], question: '', choices, marked, ready, permits: false };
+  const question = rows[above]?.trim() ?? '';
   return {
     title: head[0] ?? '', about: head.slice(1), notes: cuts.length ? full(between.slice(cuts.at(-1)! + 1)) : [],
-    question: rows[above]?.trim() ?? '', choices, marked, ready,
+    question, choices, marked, ready, permits: PERMITS.test(question) && rows.slice(first).some((r) => PERMIT_KEYS.test(r)),
   };
 }
 
@@ -286,6 +295,7 @@ export function look(term: Terminal): Look {
   // Its line about the work stands above a side chat that is a frame.
   const top = side && side.col === null ? side.top : box.top;
   const last = rows.slice(Math.max(0, top - 16), top);
+  seen.behind = [top, box.top].some((i) => BEHIND.test(rows.slice(0, i).findLast((r) => r.trim()) ?? ''));
   seen.working = workingIn(last) ?? (/to interrupt/.test(below) ? '' : null);
   if (seen.working !== null) seen.running = runningIn(rows.slice(0, top));
   else {

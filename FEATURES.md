@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.8.4**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
+**Version 0.8.5**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
 version.
 
 | Mark | Meaning |
@@ -103,6 +103,8 @@ Claude's own `/btw` in a panel: ask something on the side, at any time, without 
 | An open panel is one chat: Claude remembers the earlier questions in it | works | untested |
 | The x ends the chat. The next question starts a new one, which knows the conversation but not the earlier questions | works | untested |
 | Works while Claude is answering, without stopping it. Stop still stops Claude | works | untested |
+| Works while Claude asks for permission. That question stays open until you answer it | works | untested |
+| While Claude shows a list of choices, a plan or a screen of its own, a side question waits. It is asked by itself after that | works | untested |
 | Copy takes an answer. Use in conversation puts the question and answer in the box. Nothing is sent by itself | checked | untested |
 | Recite and the side chat share the same place. When both are open, a switch at the top picks one | checked | untested |
 | Esc in the panel goes back to the box, and never reaches Claude | checked | untested |
@@ -194,6 +196,12 @@ A workflow is a script with which Claude runs many agents at once, in phases. Wa
 - **Documentation** (2026-12-26): a shorter README with the steps to install on Windows and Mac, and clearer documents.
   Building from source is described in `SPEC.md`. Each release page shows only what is new in that version.
   Armstrong has the MIT license.
+- **0.8.5** (2026-12-31): the side chat works while Claude waits for you.
+  - Fixed: a side question that was asked while Claude waited for permission was given up after 15 seconds, with a red note.
+    Now it is answered, and the permission stays open.
+  - Fixed: the same red note came while Claude showed choices, a plan or a screen of its own. Now the question waits, says so
+    in grey, and is asked by itself after that.
+  - Fixed: closing the panel in such a moment left the side chat open in Claude's terminal.
 - **0.8.4** (2026-12-30): a session in the background belongs to its tab.
   - Fixed: a session that moved to the background showed a green dot while it was still working. Now the tab goes along with
     it: the dot, the name, the folder, and Save Selection, which waits for the reply.

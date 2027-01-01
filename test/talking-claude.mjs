@@ -2,6 +2,7 @@
 // and screens of its own. It also writes the same files and reports at the same web addresses.
 // What it does with a message: "run", "auto", "retry", "helper", "words", "edit", "ask", "plan", "long", "longer", "request", "recap", "many", "markdown", "flow" and "crash" begin with that word. The rest it answers.
 // It has a side chat too (/btw), with Claude's keys: Ctrl+X Tab to go in and out, Ctrl+X X to close, Esc to hide.
+// While it asks for permission its box is away. It comes back for two words or more, at once, if no other key came before.
 // As in full screen, the first one is a column at the right. The next one is a frame above its box, and so on.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -38,7 +39,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
   let line = null; // Another line in the place of that one, such as that it tries again.
   let running = null; // A command that runs: its rows.
   let helpers = []; // The rows below its box.
-  let dialog = null; // { head, choices, pick }, and `at` when its choices have no numbers.
+  let dialog = null; // { head, choices, pick }, and `at` when its choices have no numbers. `permits`, `touched`, and `typing` when its box is back.
   let own = null; // A screen of its own.
   const agents = [' THE LIST OF AGENTS', '', ' Esc to go back'];
   let menu = -1;
@@ -76,13 +77,22 @@ export function talk({ session, newSession, file, report, leave, settings, earli
   const fits = () => { const q = input.slice(1).toLowerCase(); return COMMANDS.filter(([n, , , ...also]) => [n, ...also].some((x) => x.includes(q))); };
   const showsList = () => /^\/\S*$/.test(input) && menu >= 0;
   function draw() {
+    // Its question comes back a moment after its box is empty.
+    if (dialog?.typing && !input && !side?.focused) {
+      clearTimeout(dialog.back);
+      dialog.back = setTimeout((d) => {
+        if (d !== dialog || input || side?.focused) return;
+        d.typing = false;
+        draw();
+      }, 400, dialog);
+    }
     const { columns: wide, rows: high } = out;
     const rows = [' ▐▛███▛█   Claude Code v9.9.9', '▝▜██████▀  Haiku 5.5 · Claude Max', `  ▝▝ ▝▝    ${process.cwd()}`, '', ...log.flatMap((l) => l.split('\n')).map((l) => l.slice(0, wide - 12)), '']; // Some letters are two places wide.
     if (own) rows.push('▔'.repeat(wide - 1), ...own);
-    else if (dialog) rows.push('─'.repeat(wide - 1), ...dialog.head, ...dialog.choices.map((c, i) => ` ${i === (dialog.at ?? 0) ? '❯' : ' '} ${dialog.at === undefined ? `${i + 1}. ` : ''}${c}`), '', ' Esc to cancel · Tab to amend');
-    else {
-      if (running) rows.push(...running, '');
-      if (doing) rows.push(line ?? `✻ ${doing}… (1s · ↓ 12 tokens)`, '');
+    else if (dialog) rows.push('─'.repeat(wide - 1), ...dialog.head, ...dialog.choices.map((c, i) => ` ${!dialog.typing && i === (dialog.at ?? 0) ? '❯' : ' '} ${dialog.at === undefined ? `${i + 1}. ` : ''}${c}${dialog.words && /^Type/.test(c) ? `: ${dialog.words}` : ''}`), '', dialog.typing ? side?.focused && !input ? '  Waiting for your answer… · esc to go back' : '  Send or clear your message to answer · ctrl+s to stash' : dialog.permits ? ' tab to amend · esc to cancel' : ' ↑/↓ to navigate · enter to select · esc to cancel');
+    if (!own && (!dialog || dialog.typing)) {
+      if (running && !dialog) rows.push(...running, '');
+      if (doing && !dialog) rows.push(line ?? `✻ ${doing}… (1s · ↓ 12 tokens)`, '');
       if (side && !side.hidden && !side.column) rows.push(...sideRows(wide - 1), '');
       if (showsList()) {
         const all = fits();
@@ -99,7 +109,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     let shown = rows.slice(-high + 1);
     // Beside the conversation, from the top down to its box.
     const top = boxAt - (rows.length - shown.length);
-    if (side?.column && !side.hidden && !own && !dialog && top > 4) {
+    if (side?.column && !side.hidden && !own && (!dialog || dialog.typing) && top > 4) {
       const left = Math.floor(wide * 0.55);
       const pane = columnRows(top, wide - left - 2);
       shown = shown.map((r, i) => (i < top ? `${r.slice(0, left - 1).padEnd(left)}│${pane[i]}` : r));
@@ -116,7 +126,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     const all = head.length + foot.length > high ? [...head.slice(0, high - foot.length), ...foot] : [...head, ...Array(high - head.length - foot.length).fill(''), ...foot];
     return all.map((r) => r.slice(0, wide).padEnd(wide));
   }
-  const sideHint = () => (!side.focused ? 'ctrl+x tab to type here · /btw to hide' : side.answering ? 'esc to stop · ctrl+x x to close' : 'esc to go back · ctrl+x c/f/s to copy/fork/send');
+  const sideHint = () => (!side.focused && !dialog?.fresh ? 'ctrl+x tab to type here · /btw to hide' : side.answering ? 'esc to stop · ctrl+x x to close' : 'esc to go back · ctrl+x c/f/s to copy/fork/send');
 
   function sideRows(wide) {
     const row = (t) => `│ ${t.slice(0, wide - 4).padEnd(wide - 4)} │`;
@@ -167,7 +177,7 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     side ??= { threads: [], at: 0, focused: true, hidden: false, answering: false, input: '', column: sides++ % 2 === 0 };
     const thread = { title: question.split(' ').slice(0, 3).join(' '), log: [], asked: [] };
     side.threads.push(thread);
-    Object.assign(side, { at: side.threads.length - 1, focused: true, hidden: false, input: '' });
+    Object.assign(side, { at: side.threads.length - 1, focused: !dialog, hidden: false, input: '' });
     void sideAnswer(thread, question);
   }
 
@@ -208,7 +218,9 @@ export function talk({ session, newSession, file, report, leave, settings, earli
     const cut = new AbortController();
     let pick;
     const here = new Promise((r) => { pick = r; });
-    dialog = { head, choices, at, pick: (n) => pick(n) };
+    dialog = { head, choices, at, pick: (n) => pick(n), permits: /^ Do you want to /.test(head.at(-1)) };
+    // It waits behind what is typed.
+    if (input || side?.focused) dialog.typing = dialog.opened = true;
     draw();
     // Its screen can be ahead of what it tells.
     if (/ late /.test(inputs.command)) await wait(200);
@@ -488,15 +500,18 @@ export function talk({ session, newSession, file, report, leave, settings, earli
   function key(k) {
     if (chord) {
       chord = false;
+      if (dialog && !dialog.typing) return void (dialog.touched = true);
       return sideChord(k);
     }
     if (k === '\x18') return void (chord = true);
-    if (side?.focused && !own && !dialog) return sideKey(k);
+    if (side?.focused && !own && (!dialog || dialog.typing)) return sideKey(k);
     if (own) {
       if (own === agents) own = k === '\x1b' ? null : own;
       else if (k === '\x1b') { own = null; command('model', '', 'Kept model as `Haiku 5.5`'); }
-    } else if (dialog) {
+    } else if (dialog && !dialog.typing) {
+      dialog.touched = true;
       if (k === '\x1b') dialog.pick(null);
+      else if (k === '\r' && dialog.at === undefined) dialog.pick(0);
       else if (dialog.at !== undefined) {
         if (k === '\r') dialog.pick(dialog.at);
         else if (k === '\x1b[A' || k === '\x1b[B') dialog.at = Math.max(0, Math.min(dialog.choices.length - 1, dialog.at + (k === '\x1b[A' ? -1 : 1)));
@@ -550,7 +565,18 @@ export function talk({ session, newSession, file, report, leave, settings, earli
   };
   process.stdin.setRawMode(true);
   process.stdin.setEncoding('utf8');
-  process.stdin.on('data', (data) => { buffer += data; read(false); });
+  process.stdin.on('data', (data) => {
+    if (dialog && !own && /^[^\x00-\x1f\x7f]*\S \S/.test(data)) {
+      if (dialog.permits && !dialog.typing && (dialog.opened || !dialog.touched)) {
+        // For a moment the side chat looks as if the cursor were there.
+        dialog.typing = dialog.opened = dialog.fresh = true;
+        setTimeout((d) => { d.fresh = false; draw(); }, 120, dialog);
+      }
+      else if (!dialog.permits && !dialog.typing) return void (dialog.words = data, draw());
+    }
+    buffer += data;
+    read(false);
+  });
   process.stdin.on('end', leave);
   out.on('resize', () => setTimeout(draw, 80));
   out.write('\x1b[?2004h\x1b[2J');

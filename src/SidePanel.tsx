@@ -7,6 +7,9 @@ import { forConversation, useSide, type Turn } from './side';
 import type { Talk } from './talk';
 import { flash, Icon } from './ui';
 
+/** Why a question was not asked yet. It goes by itself after that. */
+const HELD = { question: 'Waiting until you’ve answered Claude’s question', screen: 'Waiting until Claude’s own screen is closed' };
+
 /** With both panels open, which one is in front. */
 export function PanelSwitch({ talk, recite, on }: { talk: Talk; recite: Recite; on: 'side' | 'recite' }) {
   return (
@@ -34,7 +37,7 @@ export function SidePanel({ talk, recite, home }: { talk: Talk; recite: Recite; 
     return () => { if (side.focus === focus) side.focus = null; };
   }, [side]);
   // The newest is at the bottom, in sight.
-  useEffect(() => { list.current?.scrollTo({ top: 1e6 }); }, [turns.length, last?.answer, last?.bad, last?.steps.length]);
+  useEffect(() => { list.current?.scrollTo({ top: 1e6 }); }, [turns.length, last?.answer, last?.bad, last?.held, last?.steps.length]);
 
   const toBox = () => {
     side.here = false;
@@ -103,7 +106,7 @@ export function SidePanel({ talk, recite, home }: { talk: Talk; recite: Recite; 
                   <button className="flat" title="Puts the question and the answer in the box. It is not sent" onClick={() => use(t)}>Use in conversation</button>
                 </div>
               </>
-            ) : t.bad ? <p className="side-word bad">{t.bad}</p> : <p className="side-word"><i className="moon" aria-hidden="true" />Answering… <Seconds since={t.since} /></p>}
+            ) : t.bad ? <p className="side-word bad">{t.bad}</p> : t.held ? <p className="side-word">{HELD[t.held]}</p> : <p className="side-word"><i className="moon" aria-hidden="true" />Answering… <Seconds since={t.since} /></p>}
           </div>
         ))}
         {note && <p className="side-note">{note}</p>}
@@ -113,7 +116,7 @@ export function SidePanel({ talk, recite, home }: { talk: Talk; recite: Recite; 
         placeholder={turns.length ? 'Ask a follow-up' : 'Ask a side question'} onKeyDown={onAskKey} onChange={(e) => side.write(e.target.value)}
       />
       <div className="side-foot">
-        <span>{waiting ? 'Claude answers first' : 'Enter asks. Esc goes back to the box'}</span>
+        <span>{waiting ? waiting.held ? 'Your question goes by itself after that' : 'Claude answers first' : 'Enter asks. Esc goes back to the box'}</span>
         <button className="btn primary" disabled={!draft.trim() || !!waiting} onClick={() => { ask(); side.focus?.(); }}>Ask</button>
       </div>
     </aside>

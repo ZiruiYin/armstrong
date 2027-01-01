@@ -99,7 +99,7 @@ async function check(kind) {
       },
     });
     const ended = new Promise((resolve) => child.on('exit', resolve));
-    const late = setTimeout(() => child.kill(), 180_000);
+    const late = setTimeout(() => child.kill(), 300_000);
     await ended;
     clearTimeout(late);
     const result = fs.existsSync(report) ? JSON.parse(fs.readFileSync(report, 'utf8')) : { passed: [], failed: 'Armstrong closed without a report' };

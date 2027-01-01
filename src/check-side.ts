@@ -119,4 +119,109 @@ export async function sideChatting(done: (what: string) => void, { area, talk, w
   await until('the side chat closed', () => !panel() && !talk().seen.side);
   await say('hello after it', 'HEARD "hello after it"');
   done('notices a side chat that was closed in the terminal');
+
+  await whileItAsks(done, { area, talk, write, say, until, must, idle }, ask);
+}
+
+/** Claude waits for you. It still answers on the side then, or your question waits for its turn. */
+async function whileItAsks(done: (what: string) => void, { area, talk, say, until, must, idle }: Ways, ask: (question: string) => Promise<void>): Promise<void> {
+  const ran = () => all('.talk > *').filter((e) => e.textContent?.includes('It ran.')).length;
+  const rows = () => all('.box .row .name').map((e) => e.textContent);
+  const screen = () => findScreen(tab()!.id)!;
+  const open = () => rows().length === 3 && talk().asks.length === 1;
+  const close = () => on<HTMLButtonElement>('.side-chat header .icon-btn')!.click();
+  const held = (why: string) => on('.side-word')?.textContent === why && !on('.side-word.bad');
+  let lost = false;
+  const watch = talk().subscribe(() => { lost ||= !talk().asks.length || talk().answered(talk().asks[0]!); });
+
+  for (const shape of ['a column', 'a frame']) {
+    await say('run npm test ask');
+    await until('its question', () => rows().length === 3);
+    lost = false;
+    const before = ran();
+    on('.side-btn')!.click();
+    await until('the side chat', () => panel());
+    await ask(`while it asks, in ${shape}`);
+    await until('an answer while Claude asks', () => turn(0).includes(`SIDE "while it asks, in ${shape}" knows []`), 15_000);
+    await until('its question on its screen again', () => talk().seen.ask?.ready && !talk().seen.box);
+    await ask('2 more words');
+    await until('an answer to a follow-up', () => turn(1).includes(`SIDE "2 more words" knows ["while it asks, in ${shape}"]`), 15_000);
+    await until('its question on its screen again', () => talk().seen.ask?.ready && !talk().seen.box);
+    must(open() && !lost && ran() === before, 'Its question should be open all the time');
+    must(!area().value && !talk().seen.typed, 'Nothing should be left in a box');
+    // Closed here while Claude asks, it is closed there when Claude has its box again.
+    if (shape === 'a frame') close();
+    hit(area(), '2');
+    await until('the step after your yes', () => !on('.row') && idle());
+    if (shape === 'a frame') await until('the side chat closed in Claude too', () => !talk().seen.side);
+    else {
+      await until('the side chat still there', () => talk().seen.side && !talk().seen.side?.focused && turns().length === 2);
+      close();
+      await until('the side chat closed', () => !panel() && !talk().seen.side);
+    }
+  }
+  // Its question comes up just while you ask.
+  for (const [n, ms] of [0, 300].entries()) {
+    await say('run npm test ask');
+    await wait(ms);
+    if (!panel()) on('.side-btn')!.click();
+    await until('the side chat', () => panel());
+    const before = ran();
+    await ask(`1 2 3 just then ${n}`);
+    await until('an answer all the same', () => turn(n).includes(`SIDE "1 2 3 just then ${n}"`), 15_000);
+    await until('its question', () => open() && talk().seen.ask?.ready && !talk().seen.box);
+    must(ran() === before && !area().value, 'Nothing should be allowed before you say so');
+    hit(area(), '3');
+    await until('Claude to be done', () => !on('.row') && idle());
+  }
+  close();
+  await until('the side chat closed', () => !panel() && !talk().seen.side);
+  done('asks on the side while Claude asks for permission, and leaves that question open');
+
+  // An arrow was pressed in the terminal. Claude’s box does not come back for words then, and Enter would say yes.
+  await say('run npm test ask');
+  await until('its question', () => rows().length === 3);
+  screen().type('\x1b[B');
+  on('.side-btn')!.click();
+  await until('the side chat', () => panel());
+  await ask('not now');
+  await until('word that it waits', () => held('Waiting until you’ve answered Claude’s question'), 10_000);
+  must(open() && turns().length === 1, 'Its question should still be open');
+  hit(area(), '3');
+  await until('the answer, by itself', () => turn(0).includes('SIDE "not now" knows []'), 15_000);
+  await until('Claude to be done', idle);
+
+  await say('ask');
+  await until('its choices', () => rows().join().startsWith('Red'));
+  await ask('between its choices');
+  await until('word that it waits', () => turns().length === 2 && held('Waiting until you’ve answered Claude’s question'));
+  must(!screen().text().includes('between its choices'), 'Nothing should be typed into its choices');
+  hit(area(), '1');
+  await until('its second question', () => rows()[0]?.startsWith('Apple'));
+  hit(area(), '1');
+  hit(area(), 'Enter');
+  await until('the answer, by itself', () => turn(1).includes('SIDE "between its choices" knows ["not now"]'), 15_000);
+  await until('Claude to be done', idle);
+
+  await say('/model');
+  await until('its own screen', () => talk().face === 'own');
+  talk().setWay('reading');
+  await until('the side chat beside it', () => panel());
+  await ask('behind a screen');
+  await until('word that it waits', () => turns().length === 3 && held('Waiting until Claude’s own screen is closed'));
+  // You do not want to know it any more.
+  close();
+  await until('the side chat away', () => !panel());
+  on('.side-btn')!.click();
+  await until('an empty one', () => panel() && !turns().length);
+  await ask('this instead');
+  await until('word that it waits', () => held('Waiting until Claude’s own screen is closed'));
+  screen().type('\x1b');
+  await until('the answer, by itself', () => turn(0).includes('SIDE "this instead" knows []'), 15_000);
+  await until('the cursor back in Claude’s box', () => talk().seen.side && !talk().seen.side?.focused);
+  close();
+  await until('the side chat closed', () => !panel() && !talk().seen.side);
+  watch();
+  must(!screen().text().includes('behind a screen'), 'What you closed is not asked');
+  done('keeps a side question until Claude has time for it, and then asks it by itself');
 }
