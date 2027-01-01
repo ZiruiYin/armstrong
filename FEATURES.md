@@ -103,8 +103,8 @@ Claude's own `/btw` in a panel: ask something on the side, at any time, without 
 | An open panel is one chat: Claude remembers the earlier questions in it | works | untested |
 | The x ends the chat. The next question starts a new one, which knows the conversation but not the earlier questions | works | untested |
 | Works while Claude is answering, without stopping it. Stop still stops Claude | works | untested |
-| Works while Claude asks for permission. That question stays open until you answer it | works | untested |
-| While Claude shows a list of choices, a plan or a screen of its own, a side question waits. It is asked by itself after that | works | untested |
+| Works while Claude asks for permission. That question stays open until you answer it | works | checked |
+| While Claude shows a list of choices, a plan or a screen of its own, a side question waits. It is asked by itself after that | works | checked |
 | Copy takes an answer. Use in conversation puts the question and answer in the box. Nothing is sent by itself | checked | untested |
 | Recite and the side chat share the same place. When both are open, a switch at the top picks one | checked | untested |
 | Esc in the panel goes back to the box, and never reaches Claude | checked | untested |
