@@ -1,7 +1,7 @@
 import { project, tab, wait } from './check';
 import * as engine from './engine';
 import { earsNow } from './hear';
-import { findRecite } from './recite';
+import { dropRecite, findRecite, reciteFor } from './recite';
 import * as store from './store';
 import { findTalk, type Talk } from './talk';
 
@@ -79,6 +79,32 @@ export async function reciting(done: (what: string) => void, ways: Ways): Promis
   must(area().value && !talk().seen.typed && talk().seen.working === null && (await file()) === before, 'Nothing is sent, and Claude hears nothing of it');
   write('');
   done('copies the prompt, or puts it in the box after what is there, and never sends it');
+
+  // It was used, so it does not fill the panel the next time.
+  const was = said().value;
+  const close = async () => {
+    on('[aria-label="Close Recite"]')!.click();
+    await until('it closed', () => !on('.recite'));
+  };
+  must(was && prompt()?.value === 'Make it green.\nAnd round.', 'It should stay while the panel is open');
+  await close();
+  open();
+  await until('an empty panel, with the cursor in it', () => said()?.value === '' && !prompt() && !on('.structure') && document.activeElement === said() && gold() === 'Record');
+  fill(said(), 'new words');
+  await until('only the new words', () => !button('Bring back the last one') && gold() === 'Shape');
+  await close();
+  open();
+  await until('the words that were not used yet', () => said()?.value === 'new words' && !prompt());
+  fill(said(), '');
+  await until('the way back', () => button('Bring back the last one'));
+  button('Bring back the last one')!.click();
+  await until('the one before', () => said().value === was && prompt()?.value === 'Make it green.\nAnd round.' && on('.structure') && !button('Bring back the last one'));
+  fill(prompt()!, 'Make it green.\nAnd round. And big.');
+  await wait(30);
+  await close();
+  open();
+  await until('the one that was changed since', () => prompt()?.value.endsWith('And big.') && said().value === was);
+  done('begins empty after a prompt was used, and can bring the last one back');
 
   await shape('tool');
   await until('a word about the tool', () => bad().includes('instead of writing it down') && gold() === 'Shape');
@@ -190,6 +216,17 @@ export async function reciting(done: (what: string) => void, ways: Ways): Promis
   await until('a word about its messages', () => said()?.value === '' && word().includes('no messages yet'));
   await shape('in an empty one');
   await until('an answer without a conversation', () => on('.structure')?.textContent?.includes('Knows: nothing') && prompt()?.value === 'SHAPED in an empty one');
+  // Used, and then opened again days later: its words are still in the window's storage.
+  button('Put in box')!.click();
+  await until('it in the box', () => area().value === 'SHAPED in an empty one' && !gold());
+  const used = tab()!.sessionId;
+  findRecite(tab()!.id)!.save();
+  const later = reciteFor('later');
+  later.follow(used);
+  must(later.now.prompt === 'SHAPED in an empty one', 'It should be kept');
+  later.show();
+  must(!later.now.said && !later.now.prompt && later.last?.prompt === 'SHAPED in an empty one', 'A used one should not come back by itself');
+  dropRecite('later');
   store.showTab(project().id, first.id);
   await until('the words of the first one, and the cursor there', () => prompt()?.value === 'SHAPED something new' && document.activeElement === said());
   await store.closeTab(project().tabs.find((t) => t.id !== first.id)!.id, true);

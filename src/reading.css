@@ -336,6 +336,7 @@ pre.diff { display: grid; grid-template-columns: auto auto minmax(0, 1fr); paddi
 .recite .word { min-height: 12px; padding: 8px 0 2px; color: var(--dim); font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .recite .word p { display: flex; align-items: center; gap: 9px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .recite .word .bad { color: var(--cut); }
+.recite .word .flat { margin-left: -9px; }
 .recite .said + .acts > :last-child { margin-left: auto; }
 .rec { flex: none; width: 11px; height: 11px; border-radius: 50%; background: #ff5a4f; animation: rec 1.4s ease-in-out infinite; }
 @keyframes rec { 50% { opacity: 0.35; } }

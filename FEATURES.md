@@ -1,6 +1,6 @@
 # Armstrong features
 
-**Version 0.8.5**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
+**Version 0.8.6**, for Windows and Mac. This page lists what Armstrong does, its known limits, and what changed in each
 version.
 
 | Mark | Meaning |
@@ -90,7 +90,8 @@ Press Record and think out loud, as messily as you like. Claude turns it into a 
 | Copy takes the prompt with your changes | checked | untested |
 | Say more and shape again. Your changes to the prompt are kept | works | untested |
 | Works while Claude is answering. Esc stops the shaping, not Claude | works | untested |
-| Your words are kept after closing the panel, after `/clear`, and after a crash | works | untested |
+| Words that you did not use yet are kept after closing the panel, after `/clear`, and after a crash | works | untested |
+| After its prompt was copied or put in the box, the panel opens empty the next time. Bring back the last one shows it again | checked | untested |
 
 ## Side chat (beside the conversation)
 
@@ -196,6 +197,10 @@ A workflow is a script with which Claude runs many agents at once, in phases. Wa
 - **Documentation** (2026-12-26): a shorter README with the steps to install on Windows and Mac, and clearer documents.
   Building from source is described in `SPEC.md`. Each release page shows only what is new in that version.
   Armstrong has the MIT license.
+- **0.8.6** (2027-01-02): Recite begins empty when you are done with the last one.
+  - Fixed: words and a prompt that were used long ago filled the panel again when it was opened in that session, for example
+    after going to another project. Now it opens empty. Words that were not used yet are still there.
+  - New: **Bring back the last one** in the empty panel, to say more about it.
 - **0.8.5** (2026-12-31): the side chat works while Claude waits for you.
   - Fixed: a side question that was asked while Claude waited for permission was given up after 15 seconds, with a red note.
     Now it is answered, and the permission stays open.

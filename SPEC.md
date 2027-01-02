@@ -223,6 +223,9 @@ A panel at the right of the reading view, to think out loud in. You press Record
 - **Escape** stops the shaping, or closes the panel. It never goes on to Claude. After 120 seconds the shaping is stopped.
 - **Your words** are kept by session for the newest 20, at most a second after you type them. After `/clear` they go
   along to the new session. They are removed with the session.
+- **A used one is over when the panel closes.** When the prompt was copied or put in the box, and nothing was said or changed
+  after that, the panel is empty the next time it opens, also after a restart. **Bring back the last one** shows it again, to
+  say more about it. It is there until you start again, or close the tab or Armstrong. Words that were not used yet always stay.
 - In a window narrower than 900 pixels the panel lies over the conversation.
 
 ### Side chat

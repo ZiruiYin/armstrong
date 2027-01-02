@@ -97,6 +97,7 @@ export function RecitePanel({ recite, talk, home, onShape }: { recite: Recite; t
           : hearing ? <p>{hearing.state === 'soon' ? 'One moment…' : 'Writing down the last words…'}</p>
           : busy ? <p><i className="moon" aria-hidden="true" />Shaping… <Seconds since={busy.since} /></p>
           : why ? <p className="bad">{why}</p>
+          : recite.last && !said && !prompt ? <button className="flat" title="What you said before, and the prompt that you used" onClick={() => recite.bringBack()}>Bring back the last one</button>
           : !talk.source && <p>This session has no messages yet, so Claude only has your words to go by.</p>}
       </div>
       {structure && <section className={busy ? 'structure old' : 'structure'} aria-label="Structure"><h3>Structure</h3><Prose text={structure} /></section>}

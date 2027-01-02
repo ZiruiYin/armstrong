@@ -48,6 +48,8 @@ export class Recite {
   why: string | null = null;
   /** Claude writes down what you say: in a moment, now, or only the last words still. */
   hearing: { state: 'soon' | 'on' | 'last'; since: number } | null = null;
+  /** The one before, that you were done with. It can come back until you start again. */
+  last: Kept | null = null;
   /** Puts the cursor in What you say. Set while the panel is there. */
   focus: (() => void) | null = null;
   private session: string | null = null;
@@ -85,6 +87,8 @@ export class Recite {
       this.dropTalk();
       const { at: _, ...now } = kept ?? { at: 0, ...EMPTY };
       this.now = now;
+      this.last = null;
+      if (this.open) this.putAway();
       this.set({ why: null });
     } else {
       localStorage.removeItem(NAME + before);
@@ -108,7 +112,25 @@ export class Recite {
   }
 
   show(): void {
+    if (!this.open) this.putAway();
     this.set({ open: true, here: true });
+    this.focus?.();
+  }
+  /** One that was made and used is over when the panel closes. It must not fill the panel again days later. */
+  private putAway(): void {
+    const { said, shaped, prompt, taken } = this.now;
+    const used = taken && !!prompt.trim() && (said === shaped || !said.trim());
+    if (!used || this.busy || this.hearing) return;
+    this.last = this.now;
+    this.now = EMPTY;
+    this.why = null;
+  }
+  /** The one before is there again, to say more about it. */
+  bringBack(): void {
+    if (!this.last) return;
+    const { last } = this;
+    this.last = null;
+    this.set({ why: null }, last);
     this.focus?.();
   }
   hide(): void { this.set({ open: false, here: false }); }
@@ -124,6 +146,7 @@ export class Recite {
     this.stop();
     this.dropTalk();
     this.now = EMPTY;
+    this.last = null;
     this.set({ why: null }, {});
     this.save();
   }
