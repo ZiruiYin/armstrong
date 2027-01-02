@@ -91,7 +91,7 @@ Press Record and think out loud, as messily as you like. Claude turns it into a 
 | Say more and shape again. Your changes to the prompt are kept | works | untested |
 | Works while Claude is answering. Esc stops the shaping, not Claude | works | untested |
 | Words that you did not use yet are kept after closing the panel, after `/clear`, and after a crash | works | untested |
-| After its prompt was copied or put in the box, the panel opens empty the next time. Bring back the last one shows it again | checked | untested |
+| After its prompt was copied or put in the box, the panel opens empty the next time. Bring back the last one shows it again | checked | checked |
 
 ## Side chat (beside the conversation)
 
